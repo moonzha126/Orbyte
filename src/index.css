@@ -1,0 +1,240 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+  CampusOS Official Design Tokens
+  Design Direction: Retro Pop Maximalism (Balanced Maximalism)
+  Official Brand Palette:
+    Pop Pink:     #FF6B9A
+    Retro Yellow: #FFD447
+    Mint:         #55B9A8
+    Retro Violet: #523B82
+    Warm Ivory:   #FFF0D9
+    Ink:          #25232B
+    Sand:         #E7D9C8
+    Lilac:        #B9A7DB
+    Sage:         #DDF1DC
+*/
+
+@theme {
+  /* Brand palette */
+  --color-pop-pink: #ff6b9a;
+  --color-retro-yellow: #ffd447;
+  --color-mint: #55b9a8;
+  --color-retro-violet: #523b82;
+  --color-warm-ivory: #fff0d9;
+  --color-ink: #25232b;
+  --color-sand: #e7d9c8;
+  --color-lilac: #b9a7db;
+  --color-sage: #ddf1dc;
+
+  /* Typography */
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Space Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Spacing scale aligned to PRD: 4, 8, 12, 16, 24, 32, 48 */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --radius-xl: 28px;
+}
+
+:root {
+  /* Light Theme — Warm Ivory & Ink */
+  --bg-canvas: #fff6e9;
+  --bg-subtle: #fff0d9;
+  --bg-surface: #fffdf8;
+  --bg-surface-muted: #f5e9d7;
+  --bg-sidebar: #fff0d9;
+  --bg-hero: #523b82;
+  --bg-hero-foreground: #fffdf8;
+  --bg-hero-muted: #e3d9f5;
+
+  --text-primary: #25232b;
+  --text-secondary: #4e4756;
+  --text-muted: #675e70;
+  --text-inverse: #fffdf8;
+
+  --border-subtle: #dfd0bc;
+  --border-default: #cbb9a2;
+  --border-strong: #25232b;
+
+  --brand-primary: #523b82;
+  --brand-primary-hover: #422f6b;
+  --brand-primary-text: #fffdf8;
+  --brand-accent-pink: #ff6b9a;
+  --brand-accent-yellow: #ffd447;
+  --brand-accent-mint: #55b9a8;
+  --brand-accent-lilac: #e5dcf3;
+  --brand-accent-sage: #ddf1dc;
+
+  --shadow-card: 3px 3px 0px 0px #25232b;
+  --shadow-card-sm: 2px 2px 0px 0px #25232b;
+  --shadow-button: 2px 2px 0px 0px #25232b;
+
+  /* Semantic Status Colors (always paired with icon + text label) */
+  --status-todo-bg: #f3e8d8;
+  --status-todo-text: #3a3440;
+  --status-todo-border: #c5b39c;
+
+  --status-progress-bg: #fff2be;
+  --status-progress-text: #4a3800;
+  --status-progress-border: #d9b020;
+
+  --status-review-bg: #ebe3f7;
+  --status-review-text: #3b2663;
+  --status-review-border: #9f87c9;
+
+  --status-done-bg: #ddf1dc;
+  --status-done-text: #1b4b38;
+  --status-done-border: #55b9a8;
+
+  --status-high-bg: #ffe1ea;
+  --status-high-text: #7a1237;
+  --status-high-border: #ff6b9a;
+
+  color-scheme: light;
+}
+
+.dark {
+  /* Dark Theme — Ink & Charcoal with Deliberate Warm Contrast */
+  --bg-canvas: #191720;
+  --bg-subtle: #201d28;
+  --bg-surface: #25232b;
+  --bg-surface-muted: #2f2c38;
+  --bg-sidebar: #1f1c26;
+  --bg-hero: #3c2b62;
+  --bg-hero-foreground: #fff6e9;
+  --bg-hero-muted: #d6c8ed;
+
+  --text-primary: #fff2e0;
+  --text-secondary: #ded3c6;
+  --text-muted: #b7abbf;
+  --text-inverse: #191720;
+
+  --border-subtle: #383343;
+  --border-default: #4c465a;
+  --border-strong: #b9a7db;
+
+  --brand-primary: #b9a7db;
+  --brand-primary-hover: #cabbe6;
+  --brand-primary-text: #191720;
+  --brand-accent-pink: #ff6b9a;
+  --brand-accent-yellow: #ffd447;
+  --brand-accent-mint: #55b9a8;
+  --brand-accent-lilac: #372d4d;
+  --brand-accent-sage: #213731;
+
+  --shadow-card: 3px 3px 0px 0px #0d0c11;
+  --shadow-card-sm: 2px 2px 0px 0px #0d0c11;
+  --shadow-button: 2px 2px 0px 0px #0d0c11;
+
+  --status-todo-bg: #322f3c;
+  --status-todo-text: #e8dfd3;
+  --status-todo-border: #5a5469;
+
+  --status-progress-bg: #403410;
+  --status-progress-text: #ffe588;
+  --status-progress-border: #d4aa2b;
+
+  --status-review-bg: #3a2d54;
+  --status-review-text: #dfd2f5;
+  --status-review-border: #8d75b8;
+
+  --status-done-bg: #1c3a32;
+  --status-done-text: #a5e3d3;
+  --status-done-border: #55b9a8;
+
+  --status-high-bg: #4a2030;
+  --status-high-text: #ffb3cb;
+  --status-high-border: #ff6b9a;
+
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Optical legibility improvement on dark surfaces */
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Selective Retro Pop geometric accents (non-intrusive, kept away from data & forms) */
+.retro-checker-bar {
+  background-image: linear-gradient(
+      45deg,
+      var(--brand-accent-yellow) 25%,
+      transparent 25%
+    ),
+    linear-gradient(-45deg, var(--brand-accent-yellow) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--brand-accent-yellow) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--brand-accent-yellow) 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+  background-color: #25232b;
+}
+
+.retro-dot-field {
+  background-image: radial-gradient(
+    currentColor 1px,
+    transparent 1px
+  );
+  background-size: 12px 12px;
+}
+
+/* Clean custom scrollbars for tables and sidebars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}

@@ -1,0 +1,487 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Calendar,
+  CheckSquare,
+  FolderKanban,
+  MapPin,
+  Megaphone,
+  Search,
+  Users,
+} from 'lucide-react';
+import { Card } from '../components/ui/Card';
+import { Button } from '../components/ui/Button';
+import { Badge, PriorityBadge, TaskStatusBadge } from '../components/ui/Badge';
+import { SearchInput } from '../components/ui/Input';
+import { ProgressBar } from '../components/ui/ProgressBar';
+import { EmptyState } from '../components/ui/EmptyState';
+import {
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '../components/ui/Table';
+import { TaskDetailModal } from '../components/TaskDetailModal';
+import { formatDayMonth, formatShortDate } from '../data/mockData';
+import type {
+  AnnouncementItem,
+  CampusEvent,
+  Division,
+  NavRoute,
+  Organization,
+  Program,
+  TaskItem,
+  TaskStatus,
+} from '../types/campus';
+
+const STATUS_FILTERS: { id: TaskStatus | 'all'; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'todo', label: 'To Do' },
+  { id: 'in_progress', label: 'In Progress' },
+  { id: 'in_review', label: 'In Review' },
+  { id: 'done', label: 'Done' },
+];
+
+export interface DashboardPageProps {
+  organization: Organization;
+  divisions: Division[];
+  programs: Program[];
+  events: CampusEvent[];
+  tasks: TaskItem[];
+  announcements: AnnouncementItem[];
+  onNavigate: (route: NavRoute) => void;
+  onOpenEvent: (eventId: string) => void;
+}
+
+export function DashboardPage({
+  organization,
+  divisions,
+  programs,
+  events,
+  tasks,
+  announcements,
+  onNavigate,
+  onOpenEvent,
+}: DashboardPageProps) {
+  const [statusFilter, setStatusFilter] = useState<TaskStatus | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedTask, setSelectedTask] = useState<TaskItem | null>(null);
+
+  const openTasks = tasks.filter((t) => t.status !== 'done').length;
+  const completedTasks = tasks.filter((t) => t.status === 'done').length;
+  const activePrograms = programs.filter((p) => p.status === 'active').length;
+  const myOpenTasks = tasks.filter((t) => t.isAssignedToCurrentUser && t.status !== 'done').length;
+
+  const nextEvent = useMemo(() => {
+    const sorted = [...events].sort((a, b) => a.date.localeCompare(b.date));
+    return sorted[0] ?? null;
+  }, [events]);
+
+  const filteredTasks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return tasks.filter((task) => {
+      const matchesStatus = statusFilter === 'all' || task.status === statusFilter;
+      const matchesSearch =
+        !q ||
+        task.title.toLowerCase().includes(q) ||
+        task.picName.toLowerCase().includes(q) ||
+        task.contextName.toLowerCase().includes(q) ||
+        task.divisionName.toLowerCase().includes(q);
+      return matchesStatus && matchesSearch;
+    });
+  }, [tasks, statusFilter, searchQuery]);
+
+  const nextEventDate = nextEvent ? formatDayMonth(nextEvent.date) : null;
+
+  return (
+    <div className="mx-auto w-full max-w-[1280px] space-y-6 px-4 py-6 pb-28 md:px-6 md:py-8 md:pb-12">
+      {/* 1. Primary Focal Anchor — Retro Violet Hero Card (1 of 2 strong colored cards max) */}
+      <Card variant="hero" padding="none">
+        <div className="relative p-6 md:p-8">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute right-6 top-6 hidden h-20 w-20 text-[#ffd447]/30 retro-dot-field sm:block"
+          />
+          <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+            <div className="max-w-2xl space-y-2.5">
+              <p className="font-mono text-xs text-[var(--bg-hero-muted)]">
+                {organization.type} · Period {organization.period} · Sample Data Prototype
+              </p>
+              <h1 className="font-display text-3xl font-bold tracking-tight text-[var(--bg-hero-foreground)] md:text-4xl">
+                {organization.name}
+              </h1>
+              <p className="text-sm leading-relaxed text-[var(--bg-hero-muted)] md:text-base">
+                {organization.description}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Button variant="accent" size="md" onClick={() => onNavigate('my-tasks')}>
+                My Tasks ({myOpenTasks})
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={() => onNavigate('events')}
+                className="bg-[#fffdf8] text-[#25232b] border-[#25232b] hover:bg-[#fff0d9]"
+              >
+                Explore Events
+              </Button>
+            </div>
+          </div>
+        </div>
+        {/* Selective Retro Pop geometric accent bar */}
+        <div className="retro-checker-bar h-2.5 w-full" aria-hidden="true" />
+      </Card>
+
+      {/* 2. Key Metrics Strip (1 yellow accent card + 3 calm neutral cards) */}
+      <section aria-label="Organization overview metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Highlight card 2 of 2: Upcoming Event */}
+        <Card
+          variant="yellow"
+          padding="sm"
+          className={`flex flex-col justify-between gap-3 ${nextEvent ? 'cursor-pointer transition-transform duration-150 hover:-translate-y-0.5' : ''}`}
+          onClick={nextEvent ? () => onOpenEvent(nextEvent.id) : undefined}
+          tabIndex={nextEvent ? 0 : undefined}
+          role={nextEvent ? 'button' : undefined}
+          onKeyDown={
+            nextEvent
+              ? (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpenEvent(nextEvent.id);
+                  }
+                }
+              : undefined
+          }
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[11px] font-bold text-[#25232b]/80">
+              Next Event
+            </span>
+            <Calendar className="h-4 w-4 text-[#25232b]" aria-hidden="true" />
+          </div>
+          {nextEvent && nextEventDate ? (
+            <div className="space-y-1">
+              <div className="font-display text-xl font-bold leading-tight text-[#25232b]">
+                {nextEvent.name}
+              </div>
+              <p className="font-mono text-xs tabular-nums text-[#25232b]/85">
+                {formatShortDate(nextEvent.date)} · {nextEvent.completedTasks}/{nextEvent.totalTasks} tasks done
+              </p>
+            </div>
+          ) : (
+            <div className="text-sm font-semibold">No scheduled events</div>
+          )}
+        </Card>
+
+        <Card variant="default" padding="sm" className="flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[11px] font-bold text-[var(--text-muted)]">
+              Open Tasks
+            </span>
+            <CheckSquare className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <div className="font-display text-3xl font-bold tabular-nums text-[var(--text-primary)]">
+              {openTasks}
+            </div>
+            <p className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+              {completedTasks} completed · {myOpenTasks} assigned to you
+            </p>
+          </div>
+        </Card>
+
+        <Card variant="default" padding="sm" className="flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[11px] font-bold text-[var(--text-muted)]">
+              Programs
+            </span>
+            <FolderKanban className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <div className="font-display text-3xl font-bold tabular-nums text-[var(--text-primary)]">
+              {programs.length}
+            </div>
+            <p className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+              {activePrograms} active · {events.length} org events
+            </p>
+          </div>
+        </Card>
+
+        <Card variant="default" padding="sm" className="flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[11px] font-bold text-[var(--text-muted)]">
+              Members
+            </span>
+            <Users className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <div className="font-display text-3xl font-bold tabular-nums text-[var(--text-primary)]">
+              {organization.memberCount}
+            </div>
+            <p className="font-mono text-xs text-[var(--text-muted)]">
+              {organization.divisionCount} divisions · Role: {organization.currentUserRole}
+            </p>
+          </div>
+        </Card>
+      </section>
+
+      {/* 3. Main Asymmetric Workspace Grid */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+        {/* Left: Calm, structured Operational Tasks Table */}
+        <Card variant="default" padding="none" className="lg:col-span-8">
+          <div className="flex flex-col gap-4 border-b border-[var(--border-subtle)] p-5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                  Active Task Board
+                </h2>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Every task enforces one primary PIC for clear accountability. Click a row to inspect details.
+                </p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => onNavigate('my-tasks')}>
+                View My Tasks
+              </Button>
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div
+                role="tablist"
+                aria-label="Filter tasks by status"
+                className="flex items-center gap-1 overflow-x-auto rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-1"
+              >
+                {STATUS_FILTERS.map((filter) => {
+                  const active = statusFilter === filter.id;
+                  return (
+                    <button
+                      key={filter.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setStatusFilter(filter.id)}
+                      className={`rounded-[6px] px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-xs'
+                          : 'border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {filter.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <SearchInput
+                containerClassName="w-full sm:w-56"
+                placeholder="Search task or PIC..."
+                aria-label="Search tasks"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {filteredTasks.length > 0 ? (
+            <TableContainer>
+              <TableHead>
+                <tr>
+                  <TableHeaderCell>Task &amp; Context</TableHeaderCell>
+                  <TableHeaderCell>PIC</TableHeaderCell>
+                  <TableHeaderCell>Priority</TableHeaderCell>
+                  <TableHeaderCell>Status</TableHeaderCell>
+                  <TableHeaderCell className="text-right">Due Date</TableHeaderCell>
+                </tr>
+              </TableHead>
+              <TableBody>
+                {filteredTasks.map((task) => (
+                  <TableRow key={task.id} onClick={() => setSelectedTask(task)}>
+                    <TableCell className="min-w-[220px]">
+                      <div className="font-medium text-[var(--text-primary)]">
+                        {task.title}
+                      </div>
+                      <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                        {task.contextName} · {task.divisionName}
+                      </div>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <span className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] font-mono text-[10px] font-bold text-[var(--text-primary)]">
+                          {task.picInitials}
+                        </span>
+                        <span>{task.picName.split(' ')[0]}</span>
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <PriorityBadge priority={task.priority} />
+                    </TableCell>
+                    <TableCell>
+                      <TaskStatusBadge status={task.status} />
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-xs tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                      {formatShortDate(task.dueDate)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </TableContainer>
+          ) : (
+            <div className="p-6">
+              <EmptyState
+                icon={<Search className="h-5 w-5" />}
+                title="No matching tasks"
+                description="Try clearing your search query or switching to a different status filter."
+                actionLabel="Reset Filters"
+                onAction={() => {
+                  setStatusFilter('all');
+                  setSearchQuery('');
+                }}
+              />
+            </div>
+          )}
+        </Card>
+
+        {/* Right: Upcoming Events, Division Progress, Announcements */}
+        <div className="space-y-6 lg:col-span-4">
+          {/* Upcoming Events */}
+          <Card variant="default" padding="md" className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                Upcoming Events
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('events')}
+                className="font-mono text-xs font-medium text-[var(--brand-primary)] hover:underline cursor-pointer whitespace-nowrap"
+              >
+                See all
+              </button>
+            </div>
+
+            <div className="divide-y divide-[var(--border-subtle)]">
+              {events.map((evt) => {
+                const { day, month } = formatDayMonth(evt.date);
+                return (
+                  <button
+                    key={evt.id}
+                    type="button"
+                    onClick={() => onOpenEvent(evt.id)}
+                    className="flex w-full items-start gap-3 py-3 text-left transition-colors hover:bg-[var(--bg-surface-muted)]/50 rounded-[8px] px-1.5 -mx-1.5 cursor-pointer"
+                  >
+                    <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface-muted)]">
+                      <span className="font-mono text-[10px] font-bold leading-none text-[var(--text-muted)]">
+                        {month.toUpperCase()}
+                      </span>
+                      <span className="font-display text-lg font-bold leading-tight tabular-nums text-[var(--text-primary)]">
+                        {day}
+                      </span>
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                        {evt.name}
+                      </div>
+                      <div className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
+                        <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{evt.location}</span>
+                      </div>
+                      <div className="font-mono text-[11px] text-[var(--text-secondary)]">
+                        {evt.currentUserEventRole
+                          ? `Event Role: ${evt.currentUserEventRole}`
+                          : 'No event role assigned'}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
+
+          {/* Division Progress */}
+          <Card variant="default" padding="md" className="space-y-4">
+            <div className="space-y-0.5">
+              <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                Division Progress
+              </h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                Task completion by active division
+              </p>
+            </div>
+
+            <div className="space-y-3.5">
+              {divisions.slice(0, 4).map((div, idx) => {
+                const tones: ('mint' | 'violet' | 'yellow' | 'pink')[] = [
+                  'mint',
+                  'violet',
+                  'yellow',
+                  'pink',
+                ];
+                return (
+                  <ProgressBar
+                    key={div.id}
+                    label={div.name}
+                    value={div.completedTasks}
+                    max={div.totalTasks}
+                    tone={tones[idx % tones.length]}
+                  />
+                );
+              })}
+            </div>
+          </Card>
+
+          {/* Announcements */}
+          <Card variant="default" padding="md" className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                Announcements
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('announcements')}
+                className="font-mono text-xs font-medium text-[var(--brand-primary)] hover:underline cursor-pointer whitespace-nowrap"
+              >
+                All notices
+              </button>
+            </div>
+
+            <div className="space-y-4 divide-y divide-[var(--border-subtle)]">
+              {announcements.map((item, idx) => (
+                <article key={item.id} className={idx > 0 ? 'pt-3.5 space-y-1.5' : 'space-y-1.5'}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {item.pinned ? (
+                      <Badge tone="pink" icon={<Megaphone className="h-3 w-3" />}>
+                        Pinned
+                      </Badge>
+                    ) : null}
+                    <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                      {formatShortDate(item.publishedAt)} · {item.audience}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-semibold leading-snug text-[var(--text-primary)]">
+                    {item.title}
+                  </h3>
+                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {item.summary}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </Card>
+        </div>
+      </div>
+
+      {/* Prototype Transparency Note */}
+      <footer className="flex flex-col gap-1 border-t border-[var(--border-subtle)] pt-4 text-xs text-[var(--text-muted)] sm:flex-row sm:items-center sm:justify-between">
+        <span>CampusOS · One Platform. Every Organization. Every Event.</span>
+        <span className="font-mono text-[11px]">
+          Foundation prototype — sample data in memory, no database connected yet.
+        </span>
+      </footer>
+
+      <TaskDetailModal task={selectedTask} onClose={() => setSelectedTask(null)} />
+    </div>
+  );
+}
