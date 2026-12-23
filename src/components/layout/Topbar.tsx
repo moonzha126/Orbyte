@@ -5,6 +5,7 @@ import type { NavRoute, Organization } from '../../types/campus';
 
 const ROUTE_LABELS: Record<NavRoute, string> = {
   dashboard: 'Dashboard',
+  divisions: 'Divisions',
   'my-tasks': 'My Tasks',
   programs: 'Programs',
   events: 'Events',

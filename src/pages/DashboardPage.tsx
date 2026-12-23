@@ -25,15 +25,17 @@ import {
 } from '../components/ui/Table';
 import { TaskDetailModal } from '../components/TaskDetailModal';
 import { formatDayMonth, formatShortDate } from '../data/mockData';
-import type {
-  AnnouncementItem,
-  CampusEvent,
-  Division,
-  NavRoute,
-  Organization,
-  Program,
-  TaskItem,
-  TaskStatus,
+import {
+  isManagerRole,
+  type AnnouncementItem,
+  type CampusEvent,
+  type Division,
+  type NavRoute,
+  type Organization,
+  type Program,
+  type TaskItem,
+  type TaskPriority,
+  type TaskStatus,
 } from '../types/campus';
 
 const STATUS_FILTERS: { id: TaskStatus | 'all'; label: string }[] = [
@@ -51,8 +53,11 @@ export interface DashboardPageProps {
   events: CampusEvent[];
   tasks: TaskItem[];
   announcements: AnnouncementItem[];
+  currentUid: string;
   onNavigate: (route: NavRoute) => void;
   onOpenEvent: (eventId: string) => void;
+  onUpdateTask: (taskId: string, updates: { status?: TaskStatus; priority?: TaskPriority }) => Promise<void>;
+  onDeleteTask: (taskId: string) => Promise<void>;
 }
 
 export function DashboardPage({
@@ -62,8 +67,11 @@ export function DashboardPage({
   events,
   tasks,
   announcements,
+  currentUid,
   onNavigate,
   onOpenEvent,
+  onUpdateTask,
+  onDeleteTask,
 }: DashboardPageProps) {
   const [statusFilter, setStatusFilter] = useState<TaskStatus | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -107,7 +115,7 @@ export function DashboardPage({
           <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl space-y-2.5">
               <p className="font-mono text-xs text-[var(--bg-hero-muted)]">
-                {organization.type} · Period {organization.period} · Sample Data Prototype
+                {organization.type} · Period {organization.period}
               </p>
               <h1 className="font-display text-3xl font-bold tracking-tight text-[var(--bg-hero-foreground)] md:text-4xl">
                 {organization.name}
@@ -118,17 +126,17 @@ export function DashboardPage({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <Button variant="accent" size="md" onClick={() => onNavigate('my-tasks')}>
-                My Tasks ({myOpenTasks})
+              <Button variant="accent" size="md" onClick={() => onNavigate('documents')}>
+                Upload to Drive
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Button>
               <Button
                 variant="secondary"
                 size="md"
-                onClick={() => onNavigate('events')}
+                onClick={() => onNavigate('my-tasks')}
                 className="bg-[#fffdf8] text-[#25232b] border-[#25232b] hover:bg-[#fff0d9]"
               >
-                Explore Events
+                My Tasks ({myOpenTasks})
               </Button>
             </div>
           </div>
@@ -473,15 +481,21 @@ export function DashboardPage({
         </div>
       </div>
 
-      {/* Prototype Transparency Note */}
       <footer className="flex flex-col gap-1 border-t border-[var(--border-subtle)] pt-4 text-xs text-[var(--text-muted)] sm:flex-row sm:items-center sm:justify-between">
-        <span>CampusOS · One Platform. Every Organization. Every Event.</span>
+        <span>Orbyte · One Platform. Every Organization. Every Division.</span>
         <span className="font-mono text-[11px]">
-          Foundation prototype — sample data in memory, no database connected yet.
+          Synced with Firestore &amp; authenticated file storage.
         </span>
       </footer>
 
-      <TaskDetailModal task={selectedTask} onClose={() => setSelectedTask(null)} />
+      <TaskDetailModal
+        task={selectedTask}
+        canManage={isManagerRole(organization.currentUserRole)}
+        currentUid={currentUid}
+        onUpdateTask={onUpdateTask}
+        onDeleteTask={onDeleteTask}
+        onClose={() => setSelectedTask(null)}
+      />
     </div>
   );
 }

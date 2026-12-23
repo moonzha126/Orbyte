@@ -6,15 +6,19 @@ import {
   ChevronDown,
   FileText,
   FolderKanban,
+  Layers,
   LayoutDashboard,
   Megaphone,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   Settings,
   UserCircle,
   Users,
   X,
 } from 'lucide-react';
+import { BrandLogo } from '../ui/BrandLogo';
+import { UserAvatar } from '../ui/UserAvatar';
 import type { NavRoute, Organization, UserProfile } from '../../types/campus';
 
 interface NavItemConfig {
@@ -29,6 +33,12 @@ const NAV_ITEMS: NavItemConfig[] = [
     id: 'dashboard',
     label: 'Dashboard',
     icon: <LayoutDashboard className="h-[18px] w-[18px]" />,
+    group: 'workspace',
+  },
+  {
+    id: 'divisions',
+    label: 'Divisions',
+    icon: <Layers className="h-[18px] w-[18px]" />,
     group: 'workspace',
   },
   {
@@ -87,6 +97,7 @@ export interface SidebarProps {
   organizations: Organization[];
   activeOrganization: Organization;
   onSelectOrganization: (orgId: string) => void;
+  onAddOrganization: () => void;
   profile: UserProfile;
   collapsed: boolean;
   onToggleCollapse: () => void;
@@ -95,37 +106,20 @@ export interface SidebarProps {
 }
 
 function BrandMark({ collapsed }: { collapsed: boolean }) {
-  return (
-    <div className={`flex items-center gap-2.5 ${collapsed ? 'justify-center' : ''}`}>
-      <div
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border-2 border-[#25232b] bg-[#ffd447] text-[#25232b] shadow-[2px_2px_0px_0px_#25232b] dark:border-[#fff2e0]"
-        aria-hidden="true"
-      >
-        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none">
-          <rect x="3" y="3" width="8" height="8" rx="2" fill="#523b82" />
-          <rect x="13" y="3" width="8" height="8" rx="4" fill="#ff6b9a" />
-          <rect x="3" y="13" width="8" height="8" rx="4" fill="#55b9a8" />
-          <rect x="13" y="13" width="8" height="8" rx="2" fill="#25232b" />
-        </svg>
-      </div>
-      {!collapsed ? (
-        <span className="font-display text-lg font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
-          CampusOS
-        </span>
-      ) : null}
-    </div>
-  );
+  return <BrandLogo collapsed={collapsed} size="md" />;
 }
 
 function OrganizationSwitcher({
   organizations,
   activeOrganization,
   onSelect,
+  onAddOrganization,
   collapsed,
 }: {
   organizations: Organization[];
   activeOrganization: Organization;
   onSelect: (id: string) => void;
+  onAddOrganization: () => void;
   collapsed: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -203,7 +197,7 @@ function OrganizationSwitcher({
           }`}
         >
           <div className="px-2 py-1 font-mono text-[10px] font-bold text-[var(--text-muted)]">
-            Sample Organizations
+            Organizations
           </div>
           {organizations.map((org) => {
             const isSelected = org.id === activeOrganization.id;
@@ -237,6 +231,19 @@ function OrganizationSwitcher({
               </button>
             );
           })}
+          <div className="mt-1 border-t border-[var(--border-subtle)] pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onAddOrganization();
+              }}
+              className="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-xs font-medium text-[var(--brand-primary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Create or join org
+            </button>
+          </div>
         </div>
       ) : null}
     </div>
@@ -249,6 +256,7 @@ function SidebarContent({
   organizations,
   activeOrganization,
   onSelectOrganization,
+  onAddOrganization,
   profile,
   collapsed,
   onToggleCollapse,
@@ -260,6 +268,7 @@ function SidebarContent({
   organizations: Organization[];
   activeOrganization: Organization;
   onSelectOrganization: (orgId: string) => void;
+  onAddOrganization: () => void;
   profile: UserProfile;
   collapsed: boolean;
   onToggleCollapse?: () => void;
@@ -359,6 +368,7 @@ function SidebarContent({
           organizations={organizations}
           activeOrganization={activeOrganization}
           onSelect={onSelectOrganization}
+          onAddOrganization={onAddOrganization}
           collapsed={collapsed}
         />
       </div>
@@ -401,9 +411,13 @@ function SidebarContent({
               : 'border-transparent hover:bg-[var(--bg-surface-muted)]'
           }`}
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[#25232b] bg-[#ff6b9a] font-mono text-xs font-bold text-[#25232b]">
-            {profile.initials}
-          </div>
+          <UserAvatar
+            src={profile.photoURL}
+            name={profile.fullName}
+            initials={profile.initials}
+            size="sm"
+            tone="pink"
+          />
           {!collapsed ? (
             <div className="min-w-0 flex-1">
               <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
@@ -438,6 +452,7 @@ export function Sidebar(props: SidebarProps) {
           organizations={props.organizations}
           activeOrganization={props.activeOrganization}
           onSelectOrganization={props.onSelectOrganization}
+          onAddOrganization={props.onAddOrganization}
           profile={props.profile}
           collapsed={props.collapsed}
           onToggleCollapse={props.onToggleCollapse}
@@ -460,6 +475,7 @@ export function Sidebar(props: SidebarProps) {
               organizations={props.organizations}
               activeOrganization={props.activeOrganization}
               onSelectOrganization={props.onSelectOrganization}
+              onAddOrganization={props.onAddOrganization}
               profile={props.profile}
               collapsed={false}
               showCloseButton

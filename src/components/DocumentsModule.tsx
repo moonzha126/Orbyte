@@ -1,0 +1,824 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Download,
+  Eye,
+  FileText,
+  Folder,
+  LayoutGrid,
+  List,
+  Lock,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { PageContainer } from './layout/PageContainer';
+import { Card } from './ui/Card';
+import { Button } from './ui/Button';
+import { Badge } from './ui/Badge';
+import { Input, SearchInput, Select, Textarea } from './ui/Input';
+import { EmptyState } from './ui/EmptyState';
+import {
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from './ui/Table';
+import { useFirebase } from '../context/FirebaseContext';
+import {
+  deleteDocument,
+  fetchDocumentBlob,
+  uploadDocumentFile,
+} from '../services/campusService';
+import { formatShortDate } from '../data/mockData';
+import {
+  isManagerRole,
+  type CampusEvent,
+  type DocumentCategory,
+  type DocumentItem,
+  type DocumentVisibility,
+  type Organization,
+  type Program,
+  type TaskContextType,
+} from '../types/campus';
+
+const DEFAULT_FOLDERS = ['General', 'Proposals', 'Meeting Minutes', 'Event Assets', 'Guidelines', 'Archive'];
+const CATEGORIES: DocumentCategory[] = [
+  'Proposal',
+  'Meeting Minutes',
+  'Administrative Letter',
+  'Guidelines',
+  'Event Asset',
+  'Archive',
+];
+const VISIBILITIES: DocumentVisibility[] = [
+  'All Members',
+  'Coordinators & Core',
+  'Committee Only',
+];
+const ACCEPTED_FILES = '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp,.gif,.zip';
+
+function isPreviewable(mimeType: string, fileType: string): boolean {
+  const ft = fileType.toUpperCase();
+  return (
+    mimeType.startsWith('image/') ||
+    mimeType === 'application/pdf' ||
+    mimeType.startsWith('text/') ||
+    ['PNG', 'JPG', 'WEBP', 'GIF', 'PDF', 'TXT', 'MD', 'CSV'].includes(ft)
+  );
+}
+
+export interface DocumentsModuleProps {
+  documents: DocumentItem[];
+  organization: Organization;
+  programs: Program[];
+  events: CampusEvent[];
+  onDocumentsChange: (docs: DocumentItem[]) => void;
+}
+
+export function DocumentsModule({
+  documents,
+  organization,
+  programs,
+  events,
+  onDocumentsChange,
+}: DocumentsModuleProps) {
+  const { user, profile, getIdToken } = useFirebase();
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('all');
+  const [selectedFolder, setSelectedFolder] = useState('all');
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+
+  // Upload state
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [folder, setFolder] = useState('General');
+  const [docCategory, setDocCategory] = useState<DocumentCategory>('Proposal');
+  const [contextType, setContextType] = useState<TaskContextType>('organization');
+  const [contextName, setContextName] = useState(organization.name);
+  const [visibility, setVisibility] = useState<DocumentVisibility>('All Members');
+  const [uploading, setUploading] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Preview state
+  const [previewDoc, setPreviewDoc] = useState<DocumentItem | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewText, setPreviewText] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [busyDocId, setBusyDocId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setContextName(organization.name);
+  }, [organization.name]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  const canManageAll = isManagerRole(organization.currentUserRole);
+
+  const folders = useMemo(() => {
+    const set = new Set<string>(DEFAULT_FOLDERS);
+    for (const d of documents) {
+      if (d.folder) set.add(d.folder);
+    }
+    return Array.from(set);
+  }, [documents]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return documents.filter((docItem) => {
+      const matchFolder = selectedFolder === 'all' || docItem.folder === selectedFolder;
+      const matchCat = category === 'all' || docItem.category === category;
+      const matchSearch =
+        !q ||
+        docItem.title.toLowerCase().includes(q) ||
+        docItem.originalName.toLowerCase().includes(q) ||
+        docItem.contextName.toLowerCase().includes(q) ||
+        docItem.uploadedBy.toLowerCase().includes(q) ||
+        docItem.folder.toLowerCase().includes(q);
+      return matchFolder && matchCat && matchSearch;
+    });
+  }, [documents, selectedFolder, category, search]);
+
+  const resetUploadForm = () => {
+    setSelectedFile(null);
+    setTitle('');
+    setDescription('');
+    setFolder('General');
+    setDocCategory('Proposal');
+    setContextType('organization');
+    setContextName(organization.name);
+    setVisibility('All Members');
+  };
+
+  const handleFileChosen = (file: File | null) => {
+    setSelectedFile(file);
+    if (file && !title.trim()) {
+      const base = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      setTitle(base || file.name);
+    }
+    setActionError(null);
+  };
+
+  const handleUploadSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !profile) return;
+    if (!selectedFile) {
+      setActionError('Choose a file to upload.');
+      return;
+    }
+    if (selectedFile.size > 25 * 1024 * 1024) {
+      setActionError('File exceeds the 25 MB maximum upload size.');
+      return;
+    }
+
+    setUploading(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const idToken = await getIdToken();
+      const created = await uploadDocumentFile(organization.id, user, profile, idToken, {
+        file: selectedFile,
+        title: title.trim() || selectedFile.name,
+        description,
+        folder: folder.trim() || 'General',
+        category: docCategory,
+        contextType,
+        contextName: contextName.trim() || organization.name,
+        visibility,
+      });
+      onDocumentsChange([created, ...documents]);
+      setUploadOpen(false);
+      resetUploadForm();
+      setActionNotice(`Uploaded "${created.originalName}" to ${created.folder}.`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'File upload failed.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDownload = async (docItem: DocumentItem) => {
+    setBusyDocId(docItem.id);
+    setActionError(null);
+    try {
+      const idToken = await getIdToken();
+      const blob = await fetchDocumentBlob(docItem.fileId, idToken, 'download');
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = docItem.originalName || `${docItem.title}.${docItem.fileType.toLowerCase()}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to download file.');
+    } finally {
+      setBusyDocId(null);
+    }
+  };
+
+  const closePreview = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewDoc(null);
+    setPreviewUrl(null);
+    setPreviewText(null);
+  };
+
+  const handlePreview = async (docItem: DocumentItem) => {
+    setPreviewDoc(docItem);
+    setPreviewLoading(true);
+    setPreviewText(null);
+    setActionError(null);
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(null);
+    }
+    try {
+      const idToken = await getIdToken();
+      const blob = await fetchDocumentBlob(docItem.fileId, idToken, 'preview');
+      if (
+        docItem.mimeType.startsWith('text/') ||
+        ['TXT', 'MD', 'CSV'].includes(docItem.fileType.toUpperCase())
+      ) {
+        const text = await blob.text();
+        setPreviewText(text.slice(0, 50000));
+      } else {
+        setPreviewUrl(URL.createObjectURL(blob));
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to preview file.');
+      setPreviewDoc(null);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleDelete = async (docItem: DocumentItem) => {
+    setBusyDocId(docItem.id);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const idToken = await getIdToken();
+      await deleteDocument(organization.id, docItem, idToken);
+      onDocumentsChange(documents.filter((d) => d.id !== docItem.id));
+      if (previewDoc?.id === docItem.id) closePreview();
+      setActionNotice(`Removed "${docItem.title}".`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to delete document.');
+    } finally {
+      setBusyDocId(null);
+    }
+  };
+
+  const contextOptions = useMemo(() => {
+    if (contextType === 'program') {
+      return programs.length > 0
+        ? programs.map((p) => ({ value: p.name, label: p.name }))
+        : [{ value: organization.name, label: organization.name }];
+    }
+    if (contextType === 'event') {
+      return events.length > 0
+        ? events.map((ev) => ({ value: ev.name, label: ev.name }))
+        : [{ value: organization.name, label: organization.name }];
+    }
+    return [{ value: organization.name, label: organization.name }];
+  }, [contextType, programs, events, organization.name]);
+
+  return (
+    <PageContainer
+      meta={`${organization.name} · Shared Team Drive`}
+      title="Documents"
+      description="Upload, organize, preview, and download organization files in one shared workspace instead of Google Drive."
+      action={
+        <Button
+          variant="accent"
+          size="md"
+          onClick={() => {
+            setActionError(null);
+            setUploadOpen(true);
+          }}
+        >
+          <Upload className="h-4 w-4" />
+          Upload File
+        </Button>
+      }
+    >
+      {actionError ? (
+        <div
+          role="alert"
+          className="rounded-[10px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)] px-4 py-3 text-xs text-[var(--status-high-text)] flex items-center justify-between gap-2"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Dismiss error"
+            className="cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
+
+      {actionNotice ? (
+        <div
+          role="status"
+          className="rounded-[10px] border border-[var(--status-done-border)] bg-[var(--status-done-bg)] px-4 py-3 text-xs text-[var(--status-done-text)] flex items-center justify-between gap-2"
+        >
+          <span>{actionNotice}</span>
+          <button
+            type="button"
+            onClick={() => setActionNotice(null)}
+            aria-label="Dismiss notice"
+            className="cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
+
+      {/* Folder chips */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <button
+          type="button"
+          onClick={() => setSelectedFolder('all')}
+          className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer border transition-colors ${
+            selectedFolder === 'all'
+              ? 'bg-[var(--brand-primary)] text-[var(--brand-primary-text)] border-[var(--border-strong)]'
+              : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-default)] hover:border-[var(--border-strong)]'
+          }`}
+        >
+          <Folder className="h-3.5 w-3.5" />
+          All Files ({documents.length})
+        </button>
+        {folders.map((folderName) => {
+          const count = documents.filter((d) => d.folder === folderName).length;
+          return (
+            <button
+              key={folderName}
+              type="button"
+              onClick={() => setSelectedFolder(folderName)}
+              className={`inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer border transition-colors ${
+                selectedFolder === folderName
+                  ? 'bg-[var(--brand-primary)] text-[var(--brand-primary-text)] border-[var(--border-strong)]'
+                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-default)] hover:border-[var(--border-strong)]'
+              }`}
+            >
+              <Folder className="h-3.5 w-3.5" />
+              {folderName} {count > 0 ? `(${count})` : ''}
+            </button>
+          );
+        })}
+      </div>
+
+      <Card variant="default" padding="none">
+        <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="Filter by document category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              options={[
+                { value: 'all', label: 'All categories' },
+                ...CATEGORIES.map((c) => ({ value: c, label: c })),
+              ]}
+              className="h-9 text-xs sm:w-48"
+            />
+            <div className="inline-flex rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] p-0.5">
+              <button
+                type="button"
+                aria-label="List view"
+                onClick={() => setViewMode('list')}
+                className={`p-1.5 rounded-[6px] cursor-pointer ${
+                  viewMode === 'list' ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Grid view"
+                onClick={() => setViewMode('grid')}
+                className={`p-1.5 rounded-[6px] cursor-pointer ${
+                  viewMode === 'grid' ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+          <SearchInput
+            containerClassName="w-full sm:w-64"
+            placeholder="Search files, folders, uploader..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-9 text-xs"
+          />
+        </div>
+
+        {filtered.length === 0 ? (
+          <div className="p-8">
+            <EmptyState
+              icon={<FileText className="h-5 w-5" />}
+              title={documents.length === 0 ? 'Your shared Drive is empty' : 'No matching documents'}
+              description={
+                documents.length === 0
+                  ? 'Upload proposals, meeting minutes, spreadsheets, or event assets for your teammates.'
+                  : 'Clear your filters or upload a new file into this folder.'
+              }
+              actionLabel={documents.length === 0 ? 'Upload First File' : 'Reset Filters'}
+              onAction={() => {
+                if (documents.length === 0) {
+                  setUploadOpen(true);
+                } else {
+                  setCategory('all');
+                  setSelectedFolder('all');
+                  setSearch('');
+                }
+              }}
+            />
+          </div>
+        ) : viewMode === 'list' ? (
+          <TableContainer>
+            <TableHead>
+              <tr>
+                <TableHeaderCell>Document</TableHeaderCell>
+                <TableHeaderCell>Folder</TableHeaderCell>
+                <TableHeaderCell>Category</TableHeaderCell>
+                <TableHeaderCell>Visibility</TableHeaderCell>
+                <TableHeaderCell>Updated</TableHeaderCell>
+                <TableHeaderCell className="text-right">Size</TableHeaderCell>
+                <TableHeaderCell className="text-right">Actions</TableHeaderCell>
+              </tr>
+            </TableHead>
+            <TableBody>
+              {filtered.map((docItem) => {
+                const canDelete = canManageAll || docItem.uploadedByUid === user?.uid;
+                const busy = busyDocId === docItem.id;
+                return (
+                  <TableRow key={docItem.id}>
+                    <TableCell className="min-w-[220px]">
+                      <div className="flex items-center gap-2.5">
+                        <span className="inline-flex h-8 w-11 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] font-mono text-[10px] font-bold text-[var(--text-primary)]">
+                          {docItem.fileType}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-medium text-[var(--text-primary)] truncate">
+                            {docItem.title}
+                          </div>
+                          <div className="font-mono text-[11px] text-[var(--text-muted)] truncate">
+                            By {docItem.uploadedBy} · {docItem.contextName}
+                          </div>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-xs text-[var(--text-secondary)] whitespace-nowrap">
+                      {docItem.folder}
+                    </TableCell>
+                    <TableCell className="text-xs text-[var(--text-secondary)] whitespace-nowrap">
+                      {docItem.category}
+                    </TableCell>
+                    <TableCell>
+                      <Badge tone="neutral" icon={<Lock className="h-3 w-3" />}>
+                        {docItem.visibility}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                      {formatShortDate(docItem.updatedAt)}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-xs tabular-nums text-[var(--text-muted)] whitespace-nowrap">
+                      {docItem.fileSize}
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        {isPreviewable(docItem.mimeType, docItem.fileType) ? (
+                          <button
+                            type="button"
+                            title="Preview file"
+                            aria-label={`Preview ${docItem.title}`}
+                            disabled={busy}
+                            onClick={() => void handlePreview(docItem)}
+                            className="p-1.5 rounded-[6px] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          title="Download file"
+                          aria-label={`Download ${docItem.title}`}
+                          disabled={busy}
+                          onClick={() => void handleDownload(docItem)}
+                          className="p-1.5 rounded-[6px] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                        </button>
+                        {canDelete ? (
+                          <button
+                            type="button"
+                            title="Delete file"
+                            aria-label={`Delete ${docItem.title}`}
+                            disabled={busy}
+                            onClick={() => void handleDelete(docItem)}
+                            className="p-1.5 rounded-[6px] border border-[var(--border-default)] text-[var(--status-high-text)] hover:border-[var(--status-high-border)] hover:bg-[var(--status-high-bg)] cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </TableContainer>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+            {filtered.map((docItem) => {
+              const canDelete = canManageAll || docItem.uploadedByUid === user?.uid;
+              const busy = busyDocId === docItem.id;
+              return (
+                <Card key={docItem.id} variant="muted" padding="sm" className="flex flex-col justify-between gap-4">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex h-8 px-2.5 items-center justify-center rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] font-mono text-[10px] font-bold">
+                        {docItem.fileType}
+                      </span>
+                      <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                        {docItem.fileSize}
+                      </span>
+                    </div>
+                    <div className="space-y-0.5">
+                      <h3 className="font-semibold text-sm text-[var(--text-primary)] line-clamp-2">
+                        {docItem.title}
+                      </h3>
+                      <p className="font-mono text-[11px] text-[var(--text-muted)] truncate">
+                        {docItem.folder} · {docItem.category}
+                      </p>
+                      <p className="text-xs text-[var(--text-secondary)] truncate">
+                        By {docItem.uploadedBy} · {formatShortDate(docItem.updatedAt)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
+                    <div className="flex items-center gap-1.5">
+                      {isPreviewable(docItem.mimeType, docItem.fileType) ? (
+                        <Button variant="outline" size="sm" disabled={busy} onClick={() => void handlePreview(docItem)}>
+                          <Eye className="h-3.5 w-3.5" />
+                          View
+                        </Button>
+                      ) : null}
+                      <Button variant="secondary" size="sm" disabled={busy} onClick={() => void handleDownload(docItem)}>
+                        <Download className="h-3.5 w-3.5" />
+                        Save
+                      </Button>
+                    </div>
+                    {canDelete ? (
+                      <button
+                        type="button"
+                        aria-label={`Delete ${docItem.title}`}
+                        disabled={busy}
+                        onClick={() => void handleDelete(docItem)}
+                        className="p-1.5 rounded-[6px] text-[var(--status-high-text)] hover:bg-[var(--status-high-bg)] cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {/* Upload Modal */}
+      {uploadOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="upload-doc-title"
+        >
+          <button
+            type="button"
+            aria-label="Close upload dialog"
+            onClick={() => setUploadOpen(false)}
+            className="absolute inset-0 bg-[#191720]/65 backdrop-blur-xs cursor-pointer"
+          />
+          <div className="relative z-10 w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-card)]">
+            <div className="retro-checker-bar h-2 w-full" aria-hidden="true" />
+            <form onSubmit={(e) => void handleUploadSubmit(e)} className="p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 id="upload-doc-title" className="font-display text-xl font-bold">
+                    Upload File to Drive
+                  </h2>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    PDF, Office docs, spreadsheets, slides, text, images, or ZIP (max 25 MB).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close dialog"
+                  onClick={() => setUploadOpen(false)}
+                  className="p-1.5 rounded-[8px] border border-[var(--border-default)] hover:border-[var(--border-strong)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragActive(true);
+                }}
+                onDragLeave={() => setDragActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragActive(false);
+                  const dropped = e.dataTransfer.files?.[0] ?? null;
+                  handleFileChosen(dropped);
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                className={`rounded-[12px] border-2 border-dashed p-5 text-center cursor-pointer transition-colors ${
+                  dragActive
+                    ? 'border-[var(--brand-primary)] bg-[var(--bg-surface-muted)]'
+                    : 'border-[var(--border-default)] hover:border-[var(--border-strong)]'
+                }`}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={ACCEPTED_FILES}
+                  className="hidden"
+                  onChange={(e) => handleFileChosen(e.target.files?.[0] ?? null)}
+                />
+                <Upload className="h-6 w-6 mx-auto mb-2 text-[var(--brand-primary)]" />
+                {selectedFile ? (
+                  <div className="space-y-0.5">
+                    <div className="text-sm font-semibold">{selectedFile.name}</div>
+                    <div className="font-mono text-xs text-[var(--text-muted)]">
+                      {(selectedFile.size / 1024).toFixed(1)} KB · Click to change
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-0.5">
+                    <div className="text-sm font-semibold">Drop a file here or click to browse</div>
+                    <div className="text-xs text-[var(--text-muted)]">Shared with members based on visibility</div>
+                  </div>
+                )}
+              </div>
+
+              <Input
+                label="Document Title"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Tech Week Final Proposal"
+              />
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Input
+                  label="Folder"
+                  value={folder}
+                  onChange={(e) => setFolder(e.target.value)}
+                  placeholder="General"
+                  helperText="Use existing or type a new folder."
+                />
+                <Select
+                  label="Category"
+                  value={docCategory}
+                  onChange={(e) => setDocCategory(e.target.value as DocumentCategory)}
+                  options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Select
+                  label="Context Type"
+                  value={contextType}
+                  onChange={(e) => {
+                    const next = e.target.value as TaskContextType;
+                    setContextType(next);
+                    if (next === 'organization') setContextName(organization.name);
+                    if (next === 'program') setContextName(programs[0]?.name ?? organization.name);
+                    if (next === 'event') setContextName(events[0]?.name ?? organization.name);
+                  }}
+                  options={[
+                    { value: 'organization', label: 'Organization' },
+                    { value: 'program', label: 'Program' },
+                    { value: 'event', label: 'Event' },
+                  ]}
+                />
+                <Select
+                  label="Linked To"
+                  value={contextName}
+                  onChange={(e) => setContextName(e.target.value)}
+                  options={contextOptions}
+                />
+              </div>
+
+              <Select
+                label="Visibility"
+                value={visibility}
+                onChange={(e) => setVisibility(e.target.value as DocumentVisibility)}
+                options={VISIBILITIES.map((v) => ({ value: v, label: v }))}
+              />
+
+              <Textarea
+                label="Notes (Optional)"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Short summary for teammates..."
+              />
+
+              <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
+                <Button type="button" variant="outline" size="sm" onClick={() => setUploadOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" size="sm" disabled={uploading || !selectedFile}>
+                  {uploading ? 'Uploading...' : 'Upload & Save'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      {/* File Preview Modal */}
+      {previewDoc ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="preview-doc-title"
+        >
+          <button
+            type="button"
+            aria-label="Close preview"
+            onClick={closePreview}
+            className="absolute inset-0 bg-[#191720]/75 backdrop-blur-xs cursor-pointer"
+          />
+          <div className="relative z-10 w-full max-w-4xl h-[82vh] flex flex-col overflow-hidden rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-card)]">
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-3.5">
+              <div className="min-w-0">
+                <h2 id="preview-doc-title" className="font-display font-bold truncate">
+                  {previewDoc.title}
+                </h2>
+                <p className="font-mono text-[11px] text-[var(--text-muted)] truncate">
+                  {previewDoc.originalName} · {previewDoc.fileSize} · By {previewDoc.uploadedBy}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button variant="secondary" size="sm" onClick={() => void handleDownload(previewDoc)}>
+                  <Download className="h-3.5 w-3.5" />
+                  Download
+                </Button>
+                <button
+                  type="button"
+                  aria-label="Close preview dialog"
+                  onClick={closePreview}
+                  className="p-2 rounded-[8px] border border-[var(--border-default)] hover:border-[var(--border-strong)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto bg-[var(--bg-surface-muted)] p-4 flex items-center justify-center">
+              {previewLoading ? (
+                <div className="text-sm text-[var(--text-muted)]">Loading preview...</div>
+              ) : previewText !== null ? (
+                <pre className="w-full h-full overflow-auto rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 font-mono text-xs text-[var(--text-primary)] whitespace-pre-wrap break-words">
+                  {previewText}
+                </pre>
+              ) : previewUrl && (previewDoc.mimeType.startsWith('image/') || ['PNG', 'JPG', 'WEBP', 'GIF'].includes(previewDoc.fileType.toUpperCase())) ? (
+                <img
+                  src={previewUrl}
+                  alt={previewDoc.title}
+                  className="max-h-full max-w-full rounded-[10px] object-contain border border-[var(--border-default)]"
+                />
+              ) : previewUrl ? (
+                <iframe
+                  title={previewDoc.title}
+                  src={previewUrl}
+                  className="w-full h-full rounded-[10px] border border-[var(--border-default)] bg-white"
+                />
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </PageContainer>
+  );
+}

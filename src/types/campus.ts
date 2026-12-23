@@ -1,13 +1,13 @@
 /**
  * CampusOS TypeScript Domain Models
- * Mirrors initial conceptual entities from CampusOS Product Development Blueprint v1.0 (Section 10).
- * Note: Final ERD, foreign-key constraints, and RLS policies will be formalized in the backend phase.
+ * Backed by Firebase Firestore + Authenticated Express File Vault.
  */
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
 export type NavRoute =
   | 'dashboard'
+  | 'divisions'
   | 'my-tasks'
   | 'programs'
   | 'events'
@@ -18,7 +18,7 @@ export type NavRoute =
   | 'settings'
   | 'profile';
 
-/** Organization-level roles (PRD Section 3) */
+/** Organization-level roles */
 export type OrganizationRole =
   | 'Organization Owner'
   | 'Vice Chair'
@@ -27,7 +27,12 @@ export type OrganizationRole =
   | 'Division Coordinator'
   | 'Organization Member';
 
-/** Event-level roles — strictly separate from Organization Roles (PRD Section 3) */
+/** Division-level roles */
+export type DivisionRole = 'Division Coordinator' | 'Division Member';
+
+export type AccentTone = 'violet' | 'pink' | 'mint' | 'yellow';
+
+/** Event-level roles — strictly separate from Organization Roles */
 export type EventRole =
   | 'Event Leader'
   | 'Event Division Coordinator'
@@ -38,6 +43,29 @@ export type TaskPriority = 'low' | 'medium' | 'high';
 export type ProgramStatus = 'planning' | 'active' | 'completed';
 export type EventStatus = 'upcoming' | 'preparation' | 'live' | 'completed';
 export type TaskContextType = 'organization' | 'program' | 'event';
+export type DocumentCategory =
+  | 'Proposal'
+  | 'Meeting Minutes'
+  | 'Administrative Letter'
+  | 'Guidelines'
+  | 'Event Asset'
+  | 'Archive';
+export type DocumentVisibility =
+  | 'All Members'
+  | 'Coordinators & Core'
+  | 'Committee Only';
+
+export const MANAGER_ROLES: OrganizationRole[] = [
+  'Organization Owner',
+  'Vice Chair',
+  'Secretary',
+  'Treasurer',
+  'Division Coordinator',
+];
+
+export function isManagerRole(role: OrganizationRole | undefined | null): boolean {
+  return Boolean(role && MANAGER_ROLES.includes(role));
+}
 
 export interface UserProfile {
   id: string;
@@ -46,7 +74,18 @@ export interface UserProfile {
   studentId: string;
   faculty: string;
   initials: string;
+  photoURL?: string;
   roleSummary: string;
+}
+
+export interface UserMembership {
+  orgId: string;
+  orgName: string;
+  shortName: string;
+  role: OrganizationRole;
+  period: string;
+  accentTone: 'violet' | 'pink' | 'mint';
+  joinedAt: string;
 }
 
 export interface Organization {
@@ -56,6 +95,9 @@ export interface Organization {
   type: string;
   period: string;
   description: string;
+  ownerUid: string;
+  inviteCode: string;
+  contactEmail?: string;
   currentUserRole: OrganizationRole;
   memberCount: number;
   divisionCount: number;
@@ -66,10 +108,49 @@ export interface Division {
   id: string;
   organizationId: string;
   name: string;
+  description: string;
   coordinatorName: string;
+  accentTone: AccentTone;
   memberCount: number;
   completedTasks: number;
   totalTasks: number;
+  createdBy: string;
+  isCurrentUserMember: boolean;
+  currentUserDivisionRole: DivisionRole | null;
+}
+
+export interface DivisionMember {
+  uid: string;
+  organizationId: string;
+  divisionId: string;
+  fullName: string;
+  initials: string;
+  divisionRole: DivisionRole;
+  joinedAt: string;
+}
+
+export interface DivisionNote {
+  id: string;
+  organizationId: string;
+  divisionId: string;
+  title: string;
+  content: string;
+  resourceUrl?: string;
+  pinned: boolean;
+  authorUid: string;
+  authorName: string;
+  authorInitials: string;
+  authorRole: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DivisionPrivateConfig {
+  divisionId: string;
+  organizationId: string;
+  joinCode: string;
+  active: boolean;
+  updatedBy: string;
 }
 
 export interface Program {
@@ -80,6 +161,7 @@ export interface Program {
   period: string;
   picName: string;
   status: ProgramStatus;
+  createdBy: string;
   linkedEventCount: number;
   completedTasks: number;
   totalTasks: number;
@@ -106,7 +188,7 @@ export interface EventMember {
 export interface CampusEvent {
   id: string;
   organizationId: string;
-  programId: string | null; // Nullable for standalone events (PRD Section 7)
+  programId: string | null;
   programName: string | null;
   name: string;
   description: string;
@@ -115,10 +197,12 @@ export interface CampusEvent {
   location: string;
   status: EventStatus;
   eventLeaderName: string;
-  currentUserEventRole: EventRole | null; // Evaluated separately from org role
+  eventLeaderUid: string;
+  currentUserEventRole: EventRole | null;
   committeeCount: number;
   completedTasks: number;
   totalTasks: number;
+  createdBy: string;
   eventDivisions: EventDivision[];
   committeeMembers: EventMember[];
 }
@@ -128,7 +212,8 @@ export interface TaskItem {
   organizationId: string;
   title: string;
   description: string;
-  picName: string; // Single primary PIC per MVP business rule (PRD Section 7)
+  picUid: string;
+  picName: string;
   picInitials: string;
   priority: TaskPriority;
   status: TaskStatus;
@@ -136,6 +221,7 @@ export interface TaskItem {
   contextType: TaskContextType;
   contextName: string;
   divisionName: string;
+  createdBy: string;
   isAssignedToCurrentUser: boolean;
 }
 
@@ -143,14 +229,21 @@ export interface DocumentItem {
   id: string;
   organizationId: string;
   title: string;
-  category: 'Proposal' | 'Meeting Minutes' | 'Administrative Letter' | 'Guidelines' | 'Archive';
-  contextType: 'organization' | 'event';
+  description?: string;
+  folder: string;
+  category: DocumentCategory;
+  contextType: TaskContextType;
   contextName: string;
+  fileId: string;
+  originalName: string;
+  mimeType: string;
+  fileType: string;
+  sizeBytes: number;
+  fileSize: string;
+  uploadedByUid: string;
   uploadedBy: string;
   updatedAt: string;
-  fileType: 'PDF' | 'DOCX' | 'XLSX' | 'PPTX';
-  fileSize: string;
-  visibility: 'All Members' | 'Coordinators & Core' | 'Committee Only';
+  visibility: DocumentVisibility;
 }
 
 export interface AnnouncementItem {
@@ -158,6 +251,7 @@ export interface AnnouncementItem {
   organizationId: string;
   title: string;
   summary: string;
+  authorUid: string;
   authorName: string;
   authorRole: OrganizationRole;
   publishedAt: string;
@@ -176,4 +270,15 @@ export interface OrganizationMember {
   activeEventRole?: string;
   joinedAt: string;
   status: 'Active' | 'Invited';
+}
+
+export interface OrganizationBundle {
+  organization: Organization;
+  divisions: Division[];
+  programs: Program[];
+  events: CampusEvent[];
+  tasks: TaskItem[];
+  documents: DocumentItem[];
+  announcements: AnnouncementItem[];
+  members: OrganizationMember[];
 }

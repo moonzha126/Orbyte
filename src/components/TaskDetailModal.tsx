@@ -1,16 +1,41 @@
-import React, { useEffect } from 'react';
-import { Calendar, FolderKanban, Info, User, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Calendar, FolderKanban, Trash2, User, X } from 'lucide-react';
 import { Button } from './ui/Button';
 import { PriorityBadge, TaskStatusBadge } from './ui/Badge';
+import { Select } from './ui/Input';
 import { formatShortDate } from '../data/mockData';
-import type { TaskItem } from '../types/campus';
+import type { TaskItem, TaskPriority, TaskStatus } from '../types/campus';
 
 export interface TaskDetailModalProps {
   task: TaskItem | null;
+  canManage?: boolean;
+  currentUid?: string;
+  onUpdateTask?: (taskId: string, updates: { status?: TaskStatus; priority?: TaskPriority }) => Promise<void>;
+  onDeleteTask?: (taskId: string) => Promise<void>;
   onClose: () => void;
 }
 
-export function TaskDetailModal({ task, onClose }: TaskDetailModalProps) {
+export function TaskDetailModal({
+  task,
+  canManage = false,
+  currentUid,
+  onUpdateTask,
+  onDeleteTask,
+  onClose,
+}: TaskDetailModalProps) {
+  const [status, setStatus] = useState<TaskStatus>('todo');
+  const [priority, setPriority] = useState<TaskPriority>('medium');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (task) {
+      setStatus(task.status);
+      setPriority(task.priority);
+      setError(null);
+    }
+  }, [task]);
+
   useEffect(() => {
     if (!task) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -21,6 +46,46 @@ export function TaskDetailModal({ task, onClose }: TaskDetailModalProps) {
   }, [task, onClose]);
 
   if (!task) return null;
+
+  const isCreatorOrPic =
+    Boolean(currentUid) && (task.createdBy === currentUid || task.picUid === currentUid);
+  const isTerminalDone = task.status === 'done';
+  const canEditStatus = Boolean(onUpdateTask) && (canManage || !isTerminalDone);
+  const canEditPriority = Boolean(onUpdateTask) && (canManage || (!isTerminalDone && isCreatorOrPic));
+  const canDelete = Boolean(onDeleteTask) && (canManage || task.createdBy === currentUid);
+
+  const hasChanges = status !== task.status || priority !== task.priority;
+
+  const handleSave = async () => {
+    if (!onUpdateTask || !hasChanges) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const updates: { status?: TaskStatus; priority?: TaskPriority } = {};
+      if (status !== task.status) updates.status = status;
+      if (priority !== task.priority && canEditPriority) updates.priority = priority;
+      await onUpdateTask(task.id, updates);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save task updates.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!onDeleteTask) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await onDeleteTask(task.id);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete task.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const contextLabel =
     task.contextType === 'event'
@@ -112,18 +177,71 @@ export function TaskDetailModal({ task, onClose }: TaskDetailModalProps) {
             </div>
           </dl>
 
-          <div className="flex items-start gap-2.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-            <span>
-              Prototype preview only. Editing tasks and saving status changes will be connected in the backend phase.
-            </span>
-          </div>
+          {canEditStatus ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Select
+                label="Status"
+                value={status}
+                onChange={(e) => setStatus(e.target.value as TaskStatus)}
+                options={[
+                  { value: 'todo', label: 'To Do' },
+                  { value: 'in_progress', label: 'In Progress' },
+                  { value: 'in_review', label: 'In Review' },
+                  { value: 'done', label: 'Done' },
+                ]}
+              />
+              <Select
+                label="Priority"
+                value={priority}
+                disabled={!canEditPriority}
+                onChange={(e) => setPriority(e.target.value as TaskPriority)}
+                options={[
+                  { value: 'low', label: 'Low' },
+                  { value: 'medium', label: 'Medium' },
+                  { value: 'high', label: 'High' },
+                ]}
+              />
+            </div>
+          ) : (
+            <p className="text-xs text-[var(--text-muted)]">
+              This task is marked Done. Only organization managers can reopen or edit completed tasks.
+            </p>
+          )}
+
+          {error ? (
+            <div
+              role="alert"
+              className="rounded-[8px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)] px-3.5 py-2 text-xs text-[var(--status-high-text)]"
+            >
+              {error}
+            </div>
+          ) : null}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-6 py-4">
-          <Button variant="secondary" size="sm" onClick={onClose}>
-            Close
-          </Button>
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-6 py-4">
+          <div>
+            {canDelete ? (
+              <Button variant="ghost" size="sm" disabled={saving} onClick={() => void handleDelete()}>
+                <Trash2 className="h-3.5 w-3.5 text-[var(--status-high-text)]" />
+                <span className="text-[var(--status-high-text)]">Delete</span>
+              </Button>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={onClose}>
+              Close
+            </Button>
+            {canEditStatus ? (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={saving || !hasChanges}
+                onClick={() => void handleSave()}
+              >
+                {saving ? 'Saving...' : 'Save Changes'}
+              </Button>
+            ) : null}
+          </div>
         </div>
       </div>
     </div>

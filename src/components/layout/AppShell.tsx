@@ -46,6 +46,7 @@ export interface AppShellProps {
   organizations: Organization[];
   activeOrganization: Organization;
   onSelectOrganization: (orgId: string) => void;
+  onAddOrganization: () => void;
   profile: UserProfile;
   subPageLabel?: string | null;
   children: React.ReactNode;
@@ -57,6 +58,7 @@ export function AppShell({
   organizations,
   activeOrganization,
   onSelectOrganization,
+  onAddOrganization,
   profile,
   subPageLabel,
   children,
@@ -77,6 +79,7 @@ export function AppShell({
         organizations={organizations}
         activeOrganization={activeOrganization}
         onSelectOrganization={onSelectOrganization}
+        onAddOrganization={onAddOrganization}
         profile={profile}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
