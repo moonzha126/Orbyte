@@ -9,10 +9,10 @@ export interface ProgressBarProps {
 }
 
 const barTones: Record<NonNullable<ProgressBarProps['tone']>, string> = {
-  violet: 'bg-[var(--brand-primary)]',
-  mint: 'bg-[#55b9a8]',
-  yellow: 'bg-[#ffd447]',
-  pink: 'bg-[#ff6b9a]',
+  violet: 'bg-gradient-to-r from-[#7c6ef0] to-[#a78bfa] dark:from-[#9b7bff] dark:to-[#45b8ff]',
+  mint: 'bg-gradient-to-r from-[#3fb8c9] to-[#67e8f9] dark:from-[#43e6d1] dark:to-[#45b8ff]',
+  yellow: 'bg-gradient-to-r from-[#5271dc] to-[#86a4f7] dark:from-[#ffbd69] dark:to-[#ffd99b]',
+  pink: 'bg-gradient-to-r from-[#9e7ef5] to-[#d8b4fe] dark:from-[#ff718a] dark:to-[#9b7bff]',
 };
 
 export function ProgressBar({
@@ -43,10 +43,10 @@ export function ProgressBar({
         aria-valuemin={0}
         aria-valuemax={max}
         aria-label={label ?? 'Progress'}
-        className="h-2.5 w-full overflow-hidden rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)]"
+        className="h-2.5 w-full overflow-hidden rounded-full border border-white/75 dark:border-[#293550] bg-white/55 dark:bg-[#0f172a] shadow-[inset_0_1px_2px_rgba(64,78,120,0.10)] dark:shadow-none"
       >
         <div
-          className={`h-full transition-[width] duration-200 ${barTones[tone]}`}
+          className={`h-full rounded-full transition-[width] duration-500 ease-out shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] ${barTones[tone]}`}
           style={{ width: `${percentage}%` }}
         />
       </div>

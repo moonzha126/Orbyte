@@ -30,15 +30,15 @@ export function Input({
       <input
         id={inputId}
         aria-invalid={Boolean(error)}
-        className={`h-10 w-full rounded-[8px] border bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors duration-150 focus:outline-none focus-visible:border-[var(--border-strong)] ${
+        className={`h-10 w-full rounded-[12px] border bg-white/58 dark:bg-[#0f172a] backdrop-blur-xl px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] shadow-[inset_0_1px_3px_rgba(64,78,120,0.08)] dark:shadow-none transition-[border-color,background-color,box-shadow] duration-150 focus:bg-white/78 dark:focus:bg-[#19243c] focus:outline-none focus-visible:border-[var(--border-strong)] ${
           error
-            ? 'border-[#d6336c] dark:border-[#ff6b9a]'
-            : 'border-[var(--border-default)] hover:border-[var(--border-strong)]'
+            ? 'border-[#d6336c] dark:border-[#ff718a]'
+            : 'border-white/80 dark:border-[#293550] hover:border-[var(--border-strong)] dark:hover:border-[#45b8ff]/55'
         } ${className}`}
         {...props}
       />
       {error ? (
-        <p className="text-xs font-medium text-[#b51f55] dark:text-[#ff94b6]" role="alert">
+        <p className="text-xs font-medium text-[#b51f55] dark:text-[#ffa6b8]" role="alert">
           {error}
         </p>
       ) : helperText ? (
@@ -61,7 +61,7 @@ export function SearchInput({ containerClassName = '', className = '', ...props 
       />
       <input
         type="search"
-        className={`h-10 w-full rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface)] pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors duration-150 hover:border-[var(--border-strong)] focus:outline-none focus-visible:border-[var(--border-strong)] ${className}`}
+        className={`h-10 w-full rounded-[12px] border border-white/80 dark:border-[#293550] bg-white/58 dark:bg-[#0f172a] backdrop-blur-xl pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] shadow-[inset_0_1px_3px_rgba(64,78,120,0.08)] dark:shadow-none transition-[border-color,background-color,box-shadow] duration-150 hover:border-[var(--border-strong)] dark:hover:border-[#45b8ff]/55 focus:bg-white/78 dark:focus:bg-[#19243c] focus:outline-none focus-visible:border-[var(--border-strong)] ${className}`}
         {...props}
       />
     </div>
@@ -101,11 +101,15 @@ export function Select({
       ) : null}
       <select
         id={selectId}
-        className={`h-10 w-full rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] focus:outline-none focus-visible:border-[var(--border-strong)] ${className}`}
+        className={`h-10 w-full rounded-[12px] border border-white/80 dark:border-[#293550] bg-white/58 dark:bg-[#0f172a] backdrop-blur-xl px-3 text-sm text-[var(--text-primary)] shadow-[inset_0_1px_3px_rgba(64,78,120,0.08)] dark:shadow-none transition-[border-color,background-color,box-shadow] duration-150 hover:border-[var(--border-strong)] dark:hover:border-[#45b8ff]/55 focus:bg-white/78 dark:focus:bg-[#19243c] focus:outline-none focus-visible:border-[var(--border-strong)] ${className}`}
         {...props}
       >
         {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
+          <option
+            key={opt.value}
+            value={opt.value}
+            className="bg-white text-[#1a2136] dark:bg-[#131b30] dark:text-[#f1f4ff]"
+          >
             {opt.label}
           </option>
         ))}
@@ -146,15 +150,15 @@ export function Textarea({
       <textarea
         id={fieldId}
         aria-invalid={Boolean(error)}
-        className={`min-h-[96px] w-full rounded-[8px] border bg-[var(--bg-surface)] p-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors duration-150 focus:outline-none focus-visible:border-[var(--border-strong)] ${
+        className={`min-h-[96px] w-full rounded-[12px] border bg-white/58 dark:bg-[#0f172a] backdrop-blur-xl p-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] shadow-[inset_0_1px_3px_rgba(64,78,120,0.08)] dark:shadow-none transition-[border-color,background-color,box-shadow] duration-150 focus:bg-white/78 dark:focus:bg-[#19243c] focus:outline-none focus-visible:border-[var(--border-strong)] ${
           error
-            ? 'border-[#d6336c] dark:border-[#ff6b9a]'
-            : 'border-[var(--border-default)] hover:border-[var(--border-strong)]'
+            ? 'border-[#d6336c] dark:border-[#ff718a]'
+            : 'border-white/80 dark:border-[#293550] hover:border-[var(--border-strong)] dark:hover:border-[#45b8ff]/55'
         } ${className}`}
         {...props}
       />
       {error ? (
-        <p className="text-xs font-medium text-[#b51f55] dark:text-[#ff94b6]" role="alert">
+        <p className="text-xs font-medium text-[#b51f55] dark:text-[#ffa6b8]" role="alert">
           {error}
         </p>
       ) : helperText ? (

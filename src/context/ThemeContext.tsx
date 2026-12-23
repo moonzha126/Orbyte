@@ -44,16 +44,25 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const root = document.documentElement;
+    root.classList.add('theme-transitioning');
     if (resolvedTheme === 'dark') {
       root.classList.add('dark');
+      root.style.colorScheme = 'dark';
+      root.style.backgroundColor = '#0B1020';
     } else {
       root.classList.remove('dark');
+      root.style.colorScheme = 'light';
+      root.style.backgroundColor = '#e9edf5';
     }
+    const timer = window.setTimeout(() => {
+      root.classList.remove('theme-transitioning');
+    }, 280);
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, preference);
     } catch {
       // Ignore storage access errors
     }
+    return () => window.clearTimeout(timer);
   }, [preference, resolvedTheme]);
 
   const setPreference = (next: ThemePreference) => {

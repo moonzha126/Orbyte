@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, FolderKanban, Trash2, User, X } from 'lucide-react';
 import { Button } from './ui/Button';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { PriorityBadge, TaskStatusBadge } from './ui/Badge';
 import { Select } from './ui/Input';
 import { formatShortDate } from '../data/mockData';
@@ -26,12 +27,14 @@ export function TaskDetailModal({
   const [status, setStatus] = useState<TaskStatus>('todo');
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (task) {
       setStatus(task.status);
       setPriority(task.priority);
+      setConfirmDeleteOpen(false);
       setError(null);
     }
   }, [task]);
@@ -39,11 +42,11 @@ export function TaskDetailModal({
   useEffect(() => {
     if (!task) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !confirmDeleteOpen && !saving) onClose();
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [task, onClose]);
+  }, [task, onClose, confirmDeleteOpen, saving]);
 
   if (!task) return null;
 
@@ -79,6 +82,7 @@ export function TaskDetailModal({
     setError(null);
     try {
       await onDeleteTask(task.id);
+      setConfirmDeleteOpen(false);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to delete task.');
@@ -105,10 +109,10 @@ export function TaskDetailModal({
         type="button"
         aria-label="Close task detail"
         onClick={onClose}
-        className="absolute inset-0 bg-[#191720]/65 backdrop-blur-xs cursor-pointer"
+        className="absolute inset-0 bg-[#191720]/65 dark:bg-[#0b1020]/78 backdrop-blur-xs cursor-pointer"
       />
 
-      <div className="relative z-10 w-full max-w-lg overflow-hidden rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-card)]">
+      <div className="relative z-10 w-full max-w-lg overflow-hidden rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] dark:bg-[#131b30]/96 text-[var(--text-primary)] shadow-[var(--shadow-card)]">
         <div className="retro-checker-bar h-2 w-full" aria-hidden="true" />
 
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-5">
@@ -146,7 +150,7 @@ export function TaskDetailModal({
                 Primary PIC
               </dt>
               <dd className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] border border-[#25232b] bg-[#ffd447] font-mono text-[10px] font-bold text-[#25232b]">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] border border-[#25232b] bg-[#ffd447] font-mono text-[10px] font-bold text-[#25232b] dark:border-[#ffbd69]/45 dark:bg-[#ffbd69]/18 dark:text-[#ffbd69]">
                   {task.picInitials}
                 </span>
                 <span>{task.picName}</span>
@@ -221,7 +225,7 @@ export function TaskDetailModal({
         <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-6 py-4">
           <div>
             {canDelete ? (
-              <Button variant="ghost" size="sm" disabled={saving} onClick={() => void handleDelete()}>
+              <Button variant="ghost" size="sm" disabled={saving} onClick={() => setConfirmDeleteOpen(true)}>
                 <Trash2 className="h-3.5 w-3.5 text-[var(--status-high-text)]" />
                 <span className="text-[var(--status-high-text)]">Delete</span>
               </Button>
@@ -244,6 +248,20 @@ export function TaskDetailModal({
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete Task?"
+        description={`"${task.title}" will be permanently removed from this workspace. This action cannot be undone.`}
+        confirmLabel="Delete Task"
+        tone="danger"
+        busy={saving}
+        error={error}
+        onConfirm={() => void handleDelete()}
+        onCancel={() => {
+          if (!saving) setConfirmDeleteOpen(false);
+        }}
+      />
     </div>
   );
 }

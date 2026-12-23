@@ -445,9 +445,9 @@ export function CalendarModule({
       : monthTitle;
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
+    <div className="grid w-full min-w-0 grid-cols-1 gap-5 lg:grid-cols-12 items-start">
       {/* LEFT PANEL: Profile Greeting, Mini Monthly Calendar & Color Legend */}
-      <aside className="lg:col-span-3 space-y-4">
+      <aside className="min-w-0 lg:col-span-3 space-y-4">
         <Card variant="default" padding="md" className="space-y-4">
           {/* Org & Member Profile */}
           <div className="flex items-center gap-3 pb-3 border-b-2 border-[#f1a4b9]">
@@ -558,26 +558,26 @@ export function CalendarModule({
         <Card variant="yellow" padding="md" className="space-y-2.5">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h3 className="font-display text-lg sm:text-xl font-bold tracking-[-0.02em] text-[#25232b]">
+              <h3 className="font-display text-lg sm:text-xl font-bold tracking-[-0.02em] text-[#25232b] dark:text-[#f1f4ff]">
                 Hello, {firstName}!
               </h3>
-              <p className="font-mono text-xs text-[#25232b]/80">
+              <p className="font-mono text-xs text-[#25232b]/80 dark:text-[#aab6d1]">
                 {selectedWeekdayLabel}
               </p>
             </div>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#25232b]/20 bg-[#fffdf8]/90 text-[#25232b]">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#25232b]/20 bg-[#fffdf8]/90 text-[#25232b] dark:border-[#ffbd69]/40 dark:bg-[#ffbd69]/18 dark:text-[#ffbd69]">
               <Sparkles className="h-4 w-4" />
             </div>
           </div>
-          <p className="text-sm leading-relaxed text-[#25232b]/90">
-            <strong>{weekCount}</strong> item{weekCount === 1 ? '' : 's'} this week and{' '}
-            <strong>{monthCount}</strong> in {currentMonth.toLocaleDateString('en-US', { month: 'long' })}.
+          <p className="text-sm leading-relaxed text-[#25232b]/90 dark:text-[#aab6d1]">
+            <strong className="dark:text-[#f1f4ff]">{weekCount}</strong> item{weekCount === 1 ? '' : 's'} this week and{' '}
+            <strong className="dark:text-[#f1f4ff]">{monthCount}</strong> in {currentMonth.toLocaleDateString('en-US', { month: 'long' })}.
           </p>
           {nextScheduledDate ? (
             <button
               type="button"
               onClick={() => handleSelectDate(nextScheduledDate)}
-              className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#25232b]/20 bg-[#fffdf8]/95 px-3 py-1.5 font-mono text-xs font-semibold text-[#25232b] hover:bg-[#fffdf8] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#25232b]/20 bg-[#fffdf8]/95 px-3 py-1.5 font-mono text-xs font-semibold text-[#25232b] hover:bg-[#fffdf8] dark:border-[#ffbd69]/40 dark:bg-[#19243c] dark:text-[#ffbd69] dark:hover:bg-[#202d48] cursor-pointer"
             >
               <CalendarIcon className="h-3.5 w-3.5" />
               Jump to{' '}
@@ -620,11 +620,11 @@ export function CalendarModule({
       </aside>
 
       {/* RIGHT PANEL: Main Calendar & Timetable */}
-      <div className="lg:col-span-9 space-y-4 min-w-0">
-        <Card variant="default" padding="none" className="overflow-hidden">
+      <div className="min-w-0 lg:col-span-9 space-y-4">
+        <Card variant="default" padding="none" className="overflow-hidden w-full min-w-0">
           {/* Top Scope Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#f1a4b9] px-5 pt-4 pb-3">
-            <div className="flex items-center gap-5" role="tablist" aria-label="Schedule category">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b-2 border-[#f1a4b9] px-3.5 sm:px-5 pt-4 pb-3">
+            <div className="flex w-full sm:w-auto flex-wrap items-center gap-x-3.5 gap-y-2 sm:gap-5" role="tablist" aria-label="Schedule category">
               {(
                 [
                   { id: 'all', label: 'All Schedule' },
@@ -640,18 +640,18 @@ export function CalendarModule({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setKindFilter(tab.id)}
-                    className={`flex items-center gap-1.5 text-sm font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`flex items-center gap-1.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       active
                         ? 'text-[#d94b7b] dark:text-[#ff8ab2]'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     {tab.id === 'event' ? (
-                      <CalendarIcon className="h-4 w-4" />
+                      <CalendarIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                     ) : tab.id === 'task' ? (
-                      <CheckSquare className="h-4 w-4" />
+                      <CheckSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                     ) : (
-                      <Clock className="h-4 w-4" />
+                      <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                     )}
                     {tab.label}
                   </button>
@@ -659,18 +659,18 @@ export function CalendarModule({
               })}
             </div>
 
-            <div className="font-mono text-[11px] text-[var(--text-muted)]">
+            <div className="font-mono text-[11px] text-[var(--text-muted)] whitespace-nowrap">
               {allEntries.length} total items
             </div>
           </div>
 
           {/* Heading + Filters + View Toggle */}
-          <div className="px-5 py-4 space-y-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/35">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-display text-xl font-bold text-[var(--text-primary)] md:text-2xl">
+          <div className="px-3.5 sm:px-5 py-4 space-y-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/35">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <h2 className="min-w-0 font-display text-lg sm:text-xl font-bold text-[var(--text-primary)] md:text-2xl break-words">
                 {headingText}
               </h2>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <Button variant="outline" size="sm" onClick={handlePrev} aria-label="Previous">
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
@@ -683,15 +683,15 @@ export function CalendarModule({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-[var(--text-secondary)]">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex min-w-0 flex-wrap items-center gap-2.5 text-xs font-semibold text-[var(--text-secondary)]">
                 {divisionOptions.length > 0 && kindFilter !== 'event' ? (
-                  <label className="flex items-center gap-1.5">
-                    <span>Division:</span>
+                  <label className="flex min-w-0 max-w-full items-center gap-1.5">
+                    <span className="shrink-0">Division:</span>
                     <select
                       value={divisionFilter}
                       onChange={(e) => setDivisionFilter(e.target.value)}
-                      className="rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-bold text-[#d94b7b] dark:text-[#ff8ab2] cursor-pointer"
+                      className="min-w-0 max-w-[140px] sm:max-w-[200px] truncate rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-bold text-[#d94b7b] dark:text-[#ff8ab2] cursor-pointer"
                     >
                       <option value="all">All</option>
                       {divisionOptions.map((d) => (
@@ -704,14 +704,14 @@ export function CalendarModule({
                 ) : null}
 
                 {kindFilter !== 'event' ? (
-                  <label className="flex items-center gap-1.5">
-                    <span>Priority:</span>
+                  <label className="flex min-w-0 max-w-full items-center gap-1.5">
+                    <span className="shrink-0">Priority:</span>
                     <select
                       value={priorityFilter}
                       onChange={(e) =>
                         setPriorityFilter(e.target.value as 'all' | TaskPriority)
                       }
-                      className="rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-bold text-[#d94b7b] dark:text-[#ff8ab2] cursor-pointer"
+                      className="min-w-0 max-w-[120px] sm:max-w-none rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-bold text-[#d94b7b] dark:text-[#ff8ab2] cursor-pointer"
                     >
                       <option value="all">All</option>
                       <option value="high">High</option>
@@ -723,7 +723,7 @@ export function CalendarModule({
               </div>
 
               <div
-                className="inline-flex rounded-[9px] border border-[var(--border-strong)] bg-[#6f7fa1] p-0.5 dark:bg-[#2c2a3a]"
+                className="inline-flex shrink-0 rounded-[9px] border border-[var(--border-strong)] bg-[#6f7fa1] p-0.5 dark:bg-[#2c2a3a]"
                 role="tablist"
                 aria-label="Calendar view mode"
               >
@@ -742,9 +742,9 @@ export function CalendarModule({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setViewMode(mode.id)}
-                      className={`rounded-[7px] px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                      className={`rounded-[7px] px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                         active
-                          ? 'bg-white text-[#35415d] shadow-xs dark:bg-[#ffd447] dark:text-[#25232b]'
+                          ? 'bg-white text-[#35415d] shadow-xs dark:bg-[#9b7bff] dark:text-[#f1f4ff]'
                           : 'text-white/90 hover:text-white'
                       }`}
                     >
@@ -756,23 +756,21 @@ export function CalendarModule({
             </div>
           </div>
 
-          {/* VIEW 1: MONTH (Full Colored Monthly Calendar Grid) */}
+          {/* VIEW 1: MONTH (Full Colored Monthly Calendar Grid — non-clipped on mobile!) */}
           {viewMode === 'month' ? (
-            <div className="overflow-x-auto">
-              <div className="min-w-[640px]">
-                {/* Weekday Header */}
+            <>
+              {/* Mobile compact full-width 7-column calendar (zero horizontal clipping) */}
+              <div className="sm:hidden w-full">
                 <div className="grid grid-cols-7 border-b border-[var(--border-default)] bg-[var(--bg-surface-muted)]/60">
                   {WEEKDAYS.map((wd) => (
                     <div
                       key={wd}
-                      className="px-2 py-2.5 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] border-r border-[var(--border-subtle)] last:border-r-0"
+                      className="py-2 text-center font-mono text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)] border-r border-[var(--border-subtle)] last:border-r-0"
                     >
-                      {wd}
+                      {wd.slice(0, 2)}
                     </div>
                   ))}
                 </div>
-
-                {/* Day Cells */}
                 <div className="grid grid-cols-7">
                   {monthGridCells.map((cell) => {
                     const cellEntries = entriesByDate.get(cell.key) ?? [];
@@ -782,42 +780,197 @@ export function CalendarModule({
                       cellEntries.length > 0
                         ? ACCENT_STYLES[cellEntries[0].accent].cellTint
                         : '';
+                    const dots = cellEntries.slice(0, 3);
 
                     return (
-                      <div
-                        key={cell.key}
+                      <button
+                        key={`m-${cell.key}`}
+                        type="button"
                         onClick={() => handleSelectDate(cell.date)}
-                        className={`min-h-[112px] p-1.5 border-r border-b border-[var(--border-subtle)] transition-colors cursor-pointer flex flex-col gap-1 ${
+                        className={`flex min-h-[58px] min-w-0 flex-col items-center justify-start gap-1 border-r border-b border-[var(--border-subtle)] p-1 transition-colors cursor-pointer ${
                           primaryTint
-                        } ${
-                          !cell.inCurrentMonth ? 'opacity-50' : ''
-                        } ${
+                        } ${!cell.inCurrentMonth ? 'opacity-45' : ''} ${
                           isSelected
-                            ? 'ring-2 ring-inset ring-[#ed719b] bg-[#ed719b]/[0.12]'
-                            : 'hover:bg-[var(--bg-surface-muted)]/60'
+                            ? 'ring-2 ring-inset ring-[#ed719b] bg-[#ed719b]/[0.14]'
+                            : ''
                         }`}
                       >
-                        <div className="flex items-center justify-between px-0.5">
+                        <span
+                          className={`inline-flex h-6 min-w-6 items-center justify-center rounded-[7px] px-1 font-mono text-[11px] font-bold tabular-nums ${
+                            isToday
+                              ? 'bg-[#ed719b] text-white'
+                              : isSelected
+                              ? 'bg-[#25232b] text-white dark:bg-[#9b7bff] dark:text-[#f1f4ff]'
+                              : 'text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {cell.date.getDate()}
+                        </span>
+                        {dots.length > 0 ? (
+                          <span className="flex w-full flex-col gap-0.5 px-0.5">
+                            {dots.map((entry) => (
+                              <span
+                                key={entry.id}
+                                className={`h-1.5 w-full rounded-full ${ACCENT_STYLES[entry.accent].dot}`}
+                              />
+                            ))}
+                            {cellEntries.length > 3 ? (
+                              <span className="text-center font-mono text-[8px] font-bold leading-none text-[var(--brand-primary)]">
+                                +{cellEntries.length - 3}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Tablet & Desktop full detailed monthly timetable grid */}
+              <div className="hidden sm:block overflow-x-auto">
+                <div className="min-w-[640px]">
+                  {/* Weekday Header */}
+                  <div className="grid grid-cols-7 border-b border-[var(--border-default)] bg-[var(--bg-surface-muted)]/60">
+                    {WEEKDAYS.map((wd) => (
+                      <div
+                        key={wd}
+                        className="px-2 py-2.5 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] border-r border-[var(--border-subtle)] last:border-r-0"
+                      >
+                        {wd}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Day Cells */}
+                  <div className="grid grid-cols-7">
+                    {monthGridCells.map((cell) => {
+                      const cellEntries = entriesByDate.get(cell.key) ?? [];
+                      const isSelected = cell.key === selectedKey;
+                      const isToday = cell.key === todayKey;
+                      const primaryTint =
+                        cellEntries.length > 0
+                          ? ACCENT_STYLES[cellEntries[0].accent].cellTint
+                          : '';
+
+                      return (
+                        <div
+                          key={cell.key}
+                          onClick={() => handleSelectDate(cell.date)}
+                          className={`min-h-[112px] p-1.5 border-r border-b border-[var(--border-subtle)] transition-colors cursor-pointer flex flex-col gap-1 ${
+                            primaryTint
+                          } ${
+                            !cell.inCurrentMonth ? 'opacity-50' : ''
+                          } ${
+                            isSelected
+                              ? 'ring-2 ring-inset ring-[#ed719b] bg-[#ed719b]/[0.12]'
+                              : 'hover:bg-[var(--bg-surface-muted)]/60'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between px-0.5">
+                            <span
+                              className={`inline-flex h-6 min-w-6 items-center justify-center rounded-[7px] px-1 font-mono text-xs font-bold tabular-nums ${
+                                isToday
+                                  ? 'bg-[#ed719b] text-white'
+                                  : isSelected
+                                  ? 'bg-[#25232b] text-white dark:bg-[#9b7bff] dark:text-[#f1f4ff]'
+                                  : 'text-[var(--text-primary)]'
+                              }`}
+                            >
+                              {cell.date.getDate()}
+                            </span>
+                            {cellEntries.length > 0 ? (
+                              <span className="font-mono text-[9px] font-bold text-[var(--text-muted)]">
+                                {cellEntries.length}
+                              </span>
+                            ) : null}
+                          </div>
+
+                          <div className="flex flex-col gap-1 min-w-0">
+                            {cellEntries.slice(0, 3).map((entry) => {
+                              const style = ACCENT_STYLES[entry.accent];
+                              return (
+                                <button
+                                  key={entry.id}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleSelectDate(cell.date);
+                                    handleEntryClick(entry);
+                                  }}
+                                  title={`${entry.title} — ${entry.subtitle}`}
+                                  className={`w-full rounded-[6px] border px-1.5 py-1 text-left transition-transform hover:-translate-y-[1px] cursor-pointer ${style.card}`}
+                                >
+                                  <div className="flex items-center gap-1 min-w-0">
+                                    <span
+                                      className={`shrink-0 rounded-[4px] px-1 py-[1px] font-mono text-[8px] font-bold uppercase leading-none ${style.tag}`}
+                                    >
+                                      {entry.kind === 'event' ? 'EVT' : entry.badgeLabel}
+                                    </span>
+                                    <span
+                                      className={`truncate text-[10px] font-semibold leading-tight text-[var(--text-primary)] ${
+                                        entry.isDone ? 'line-through opacity-75' : ''
+                                      }`}
+                                    >
+                                      {entry.title}
+                                    </span>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                            {cellEntries.length > 3 ? (
+                              <span className="px-1 font-mono text-[10px] font-bold text-[var(--brand-primary)]">
+                                +{cellEntries.length - 3} more
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : null}
+
+          {/* VIEW 2: WEEK (Stacked cards on mobile + Timetable grid on desktop) */}
+          {viewMode === 'week' ? (
+            <>
+              <div className="sm:hidden divide-y divide-[var(--border-subtle)]">
+                {weekDays.map((wd) => {
+                  const dayItems = entriesByDate.get(wd.key) ?? [];
+                  const isToday = wd.key === todayKey;
+                  const isSelected = wd.key === selectedKey;
+                  return (
+                    <div
+                      key={`mw-${wd.key}`}
+                      onClick={() => handleSelectDate(wd.date)}
+                      className={`p-3.5 space-y-2 cursor-pointer ${
+                        isSelected ? 'bg-[#ed719b]/[0.08]' : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
                           <span
-                            className={`inline-flex h-6 min-w-6 items-center justify-center rounded-[7px] px-1 font-mono text-xs font-bold tabular-nums ${
+                            className={`inline-flex h-7 min-w-7 items-center justify-center rounded-[8px] px-1.5 font-mono text-xs font-bold tabular-nums ${
                               isToday
                                 ? 'bg-[#ed719b] text-white'
-                                : isSelected
-                                ? 'bg-[#25232b] text-white dark:bg-[#ffd447] dark:text-[#25232b]'
-                                : 'text-[var(--text-primary)]'
+                                : 'bg-[var(--bg-surface-muted)] text-[var(--text-primary)]'
                             }`}
                           >
-                            {cell.date.getDate()}
+                            {wd.date.getDate()}
                           </span>
-                          {cellEntries.length > 0 ? (
-                            <span className="font-mono text-[9px] font-bold text-[var(--text-muted)]">
-                              {cellEntries.length}
-                            </span>
-                          ) : null}
+                          <span className="text-sm font-bold text-[var(--text-primary)]">
+                            {WEEKDAYS_FULL[wd.date.getDay()]}
+                          </span>
                         </div>
-
-                        <div className="flex flex-col gap-1 min-w-0">
-                          {cellEntries.slice(0, 3).map((entry) => {
+                        <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                          {dayItems.length} item{dayItems.length === 1 ? '' : 's'}
+                        </span>
+                      </div>
+                      {dayItems.length > 0 ? (
+                        <div className="space-y-1.5">
+                          {dayItems.map((entry) => {
                             const style = ACCENT_STYLES[entry.accent];
                             return (
                               <button
@@ -825,46 +978,38 @@ export function CalendarModule({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  handleSelectDate(cell.date);
                                   handleEntryClick(entry);
                                 }}
-                                title={`${entry.title} — ${entry.subtitle}`}
-                                className={`w-full rounded-[6px] border px-1.5 py-1 text-left transition-transform hover:-translate-y-[1px] cursor-pointer ${style.card}`}
+                                className={`w-full rounded-[10px] border p-2.5 text-left cursor-pointer ${style.card}`}
                               >
-                                <div className="flex items-center gap-1 min-w-0">
+                                <div className="flex items-center justify-between gap-2 min-w-0">
                                   <span
-                                    className={`shrink-0 rounded-[4px] px-1 py-[1px] font-mono text-[8px] font-bold uppercase leading-none ${style.tag}`}
-                                  >
-                                    {entry.kind === 'event' ? 'EVT' : entry.badgeLabel}
-                                  </span>
-                                  <span
-                                    className={`truncate text-[10px] font-semibold leading-tight text-[var(--text-primary)] ${
+                                    className={`truncate text-xs font-bold text-[var(--text-primary)] ${
                                       entry.isDone ? 'line-through opacity-75' : ''
                                     }`}
                                   >
                                     {entry.title}
                                   </span>
+                                  <span
+                                    className={`shrink-0 rounded-[4px] px-1.5 py-0.5 font-mono text-[9px] font-bold ${style.tag}`}
+                                  >
+                                    {entry.badgeLabel}
+                                  </span>
+                                </div>
+                                <div className={`mt-1 text-[10px] font-medium truncate ${style.text}`}>
+                                  {entry.subtitle} · {entry.metaText}
                                 </div>
                               </button>
                             );
                           })}
-                          {cellEntries.length > 3 ? (
-                            <span className="px-1 font-mono text-[10px] font-bold text-[var(--brand-primary)]">
-                              +{cellEntries.length - 3} more
-                            </span>
-                          ) : null}
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
-            </div>
-          ) : null}
 
-          {/* VIEW 2: WEEK (Timetable grid inspired by the HTML reference) */}
-          {viewMode === 'week' ? (
-            <div className="overflow-x-auto">
+              <div className="hidden sm:block overflow-x-auto">
               <div className="min-w-[660px]">
                 <div className="grid grid-cols-[92px_repeat(3,minmax(0,1fr))] border-b border-[var(--border-default)] bg-[var(--bg-surface-muted)]/60">
                   <div className="p-2.5 border-r border-[var(--border-subtle)]" />
@@ -961,7 +1106,8 @@ export function CalendarModule({
                   );
                 })}
               </div>
-            </div>
+              </div>
+            </>
           ) : null}
 
           {/* VIEW 3: DAY (Focused Agenda) */}

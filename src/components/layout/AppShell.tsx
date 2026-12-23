@@ -14,11 +14,6 @@ import type { NavRoute, Organization, UserProfile } from '../../types/campus';
 
 const MOBILE_TAB_ITEMS: LiquidGlassTabItem[] = [
   {
-    id: 'dashboard',
-    label: 'Home',
-    icon: <LayoutDashboard className="h-[18px] w-[18px]" />,
-  },
-  {
     id: 'my-tasks',
     label: 'Tasks',
     icon: <CheckSquare className="h-[18px] w-[18px]" />,
@@ -27,6 +22,11 @@ const MOBILE_TAB_ITEMS: LiquidGlassTabItem[] = [
     id: 'events',
     label: 'Events',
     icon: <CalendarDays className="h-[18px] w-[18px]" />,
+  },
+  {
+    id: 'dashboard',
+    label: 'Home',
+    icon: <LayoutDashboard className="h-[18px] w-[18px]" />,
   },
   {
     id: 'calendar',
@@ -74,7 +74,7 @@ export function AppShell({
     : 'dashboard';
 
   return (
-    <div className="flex min-h-screen w-full bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="flex min-h-screen w-full bg-transparent text-[var(--text-primary)]">
       <Sidebar
         activeRoute={activeRoute}
         onNavigate={onNavigate}
@@ -107,6 +107,7 @@ export function AppShell({
         <LiquidGlassTabBar
           items={MOBILE_TAB_ITEMS}
           value={mobileTabValue}
+          highlightId="dashboard"
           onChange={(id) => onNavigate(id as NavRoute)}
           variant={resolvedTheme === 'dark' ? 'dark' : 'light'}
           className="pointer-events-auto"

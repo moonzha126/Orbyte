@@ -22,6 +22,7 @@ import { PageContainer } from '../components/layout/PageContainer';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { EmptyState } from './ui/EmptyState';
 import { Input, Select, Textarea } from './ui/Input';
 import { ProgressBar } from './ui/ProgressBar';
@@ -151,6 +152,15 @@ export function DivisionsView({
   const [notePinned, setNotePinned] = useState(false);
   const [noteBusy, setNoteBusy] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: 'delete-division' }
+    | { kind: 'leave-division' }
+    | { kind: 'delete-note'; noteId: string; noteTitle: string }
+    | { kind: 'remove-member'; member: DivisionMember }
+    | null
+  >(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
 
   const loadWorkspace = useCallback(
     async (div: Division) => {
@@ -471,10 +481,32 @@ export function DivisionsView({
     }
   };
 
+  const handleExecuteConfirm = async () => {
+    if (!confirmAction) return;
+    setConfirmBusy(true);
+    setConfirmError(null);
+    try {
+      if (confirmAction.kind === 'delete-note') {
+        await handleDeleteNote(confirmAction.noteId);
+      } else if (confirmAction.kind === 'leave-division') {
+        await handleLeaveDivision();
+      } else if (confirmAction.kind === 'delete-division') {
+        await handleDeleteDivision();
+      } else if (confirmAction.kind === 'remove-member') {
+        await handleRemoveMember(confirmAction.member);
+      }
+      setConfirmAction(null);
+    } catch (err) {
+      setConfirmError(formatReadableError(err, 'Action could not be completed.'));
+    } finally {
+      setConfirmBusy(false);
+    }
+  };
+
   // --- Shared Create/Edit Modal ---
   const editorModal = showEditor ? (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#191720]/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#191720]/60 dark:bg-[#0b1020]/78 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label={editingDivision ? 'Customize division' : 'Create division'}
@@ -562,7 +594,7 @@ export function DivisionsView({
   // --- Non-member Verification Gate Modal ---
   const unlockModal = unlockTarget ? (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#191720]/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#191720]/60 dark:bg-[#0b1020]/78 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label={`Verify access for ${unlockTarget.name}`}
@@ -570,7 +602,7 @@ export function DivisionsView({
       <Card variant="default" padding="lg" className="w-full max-w-md space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border-2 border-[#25232b] bg-[#ffd447] text-[#25232b]">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border-2 border-[#25232b] bg-[#ffd447] text-[#25232b] dark:border-[#ffbd69]/50 dark:bg-[#ffbd69]/18 dark:text-[#ffbd69]">
               <Lock className="h-5 w-5" />
             </div>
             <div>
@@ -657,7 +689,7 @@ export function DivisionsView({
           }
         >
           <Card variant="default" padding="lg" className="max-w-lg mx-auto text-center space-y-4">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[12px] border-2 border-[#25232b] bg-[#ffd447] text-[#25232b]">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[12px] border-2 border-[#25232b] bg-[#ffd447] text-[#25232b] dark:border-[#ffbd69]/50 dark:bg-[#ffbd69]/18 dark:text-[#ffbd69]">
               <Lock className="h-6 w-6" />
             </div>
             <div className="space-y-1.5">
@@ -714,13 +746,27 @@ export function DivisionsView({
               </Button>
             ) : null}
             {selectedDivision.isCurrentUserMember ? (
-              <Button variant="ghost" size="sm" onClick={() => void handleLeaveDivision()}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setConfirmError(null);
+                  setConfirmAction({ kind: 'leave-division' });
+                }}
+              >
                 <LogOut className="h-3.5 w-3.5" />
                 Leave
               </Button>
             ) : null}
             {isOrgOwner ? (
-              <Button variant="outline" size="sm" onClick={() => void handleDeleteDivision()}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setConfirmError(null);
+                  setConfirmAction({ kind: 'delete-division' });
+                }}
+              >
                 <Trash2 className="h-3.5 w-3.5" />
                 Delete
               </Button>
@@ -759,23 +805,23 @@ export function DivisionsView({
             <Card variant="yellow" padding="md" className="space-y-3">
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-[#25232b]">
+                  <div className="flex items-center gap-2 text-[#25232b] dark:text-[#ffbd69]">
                     <KeyRound className="h-4 w-4" />
-                    <h2 className="font-display text-base font-bold">
+                    <h2 className="font-display text-base font-bold dark:text-[#f1f4ff]">
                       Division Verification Code
                     </h2>
                   </div>
-                  <p className="text-xs text-[#25232b]/80">
+                  <p className="text-xs text-[#25232b]/80 dark:text-[#aab6d1]">
                     Hidden from non-members and regular division members. Share this code only with teammates who belong in {selectedDivision.name}.
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   {codeLoading ? (
-                    <span className="font-mono text-xs text-[#25232b]">Loading code...</span>
+                    <span className="font-mono text-xs text-[#25232b] dark:text-[#aab6d1]">Loading code...</span>
                   ) : joinCodeSecret ? (
                     <>
-                      <span className="rounded-[8px] border-2 border-[#25232b] bg-[#fffdf8] px-3 py-1.5 font-mono text-sm font-bold tracking-widest text-[#25232b]">
+                      <span className="rounded-[8px] border-2 border-[#25232b] bg-[#fffdf8] px-3 py-1.5 font-mono text-sm font-bold tracking-widest text-[#25232b] dark:border-[#ffbd69]/45 dark:bg-[#0f172a] dark:text-[#ffbd69]">
                         {joinCodeSecret}
                       </span>
                       <Button variant="secondary" size="sm" onClick={() => void handleCopyCode()}>
@@ -784,7 +830,7 @@ export function DivisionsView({
                       </Button>
                     </>
                   ) : (
-                    <span className="font-mono text-xs font-semibold text-[#25232b]">
+                    <span className="font-mono text-xs font-semibold text-[#25232b] dark:text-[#aab6d1]">
                       No code set yet
                     </span>
                   )}
@@ -800,7 +846,7 @@ export function DivisionsView({
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-end border-t border-[#25232b]/20 pt-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end border-t border-[#25232b]/20 dark:border-[#293550] pt-3">
                 <div className="flex-1 max-w-xs">
                   <Input
                     label="Set Custom Code"
@@ -925,7 +971,14 @@ export function DivisionsView({
                                 variant="ghost"
                                 size="sm"
                                 title="Delete note"
-                                onClick={() => void handleDeleteNote(note.id)}
+                                onClick={() => {
+                                  setConfirmError(null);
+                                  setConfirmAction({
+                                    kind: 'delete-note',
+                                    noteId: note.id,
+                                    noteTitle: note.title,
+                                  });
+                                }}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </Button>
@@ -1006,7 +1059,10 @@ export function DivisionsView({
                             <button
                               type="button"
                               aria-label={`Remove ${member.fullName}`}
-                              onClick={() => void handleRemoveMember(member)}
+                              onClick={() => {
+                                setConfirmError(null);
+                                setConfirmAction({ kind: 'remove-member', member });
+                              }}
                               className="flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--status-high-bg)] hover:text-[var(--status-high-text)] cursor-pointer"
                             >
                               <Trash2 className="h-3 w-3" />
@@ -1058,6 +1114,47 @@ export function DivisionsView({
 
         {editorModal}
         {unlockModal}
+        <ConfirmDialog
+          open={Boolean(confirmAction)}
+          title={
+            confirmAction?.kind === 'delete-division'
+              ? `Delete "${selectedDivision.name}"?`
+              : confirmAction?.kind === 'leave-division'
+              ? `Leave "${selectedDivision.name}"?`
+              : confirmAction?.kind === 'delete-note'
+              ? 'Delete Note?'
+              : confirmAction?.kind === 'remove-member'
+              ? `Remove ${confirmAction.member.fullName}?`
+              : 'Confirm Action'
+          }
+          description={
+            confirmAction?.kind === 'delete-division'
+              ? 'This permanently removes the division workspace, access rules, and verification code.'
+              : confirmAction?.kind === 'leave-division'
+              ? 'You will need the verification code again to rejoin this division workspace.'
+              : confirmAction?.kind === 'delete-note'
+              ? `"${confirmAction.noteTitle}" will be permanently deleted from this division.`
+              : confirmAction?.kind === 'remove-member'
+              ? `${confirmAction.member.fullName} will lose access to ${selectedDivision.name} until they re-verify with the code.`
+              : ''
+          }
+          confirmLabel={
+            confirmAction?.kind === 'delete-division'
+              ? 'Delete Division'
+              : confirmAction?.kind === 'leave-division'
+              ? 'Leave Division'
+              : confirmAction?.kind === 'delete-note'
+              ? 'Delete Note'
+              : 'Remove Member'
+          }
+          tone={confirmAction?.kind === 'leave-division' ? 'warning' : 'danger'}
+          busy={confirmBusy}
+          error={confirmError}
+          onConfirm={() => void handleExecuteConfirm()}
+          onCancel={() => {
+            if (!confirmBusy) setConfirmAction(null);
+          }}
+        />
       </PageContainer>
     );
   }

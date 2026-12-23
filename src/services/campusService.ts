@@ -35,6 +35,7 @@ import {
   type DocumentCategory,
   type DocumentItem,
   type DocumentVisibility,
+  type EventDivision,
   type EventStatus,
   type Organization,
   type OrganizationBundle,
@@ -909,7 +910,18 @@ export async function loadOrganizationBundle(
         completedTasks: evtTasks.filter((t) => t.status === 'done').length,
         totalTasks: evtTasks.length,
         createdBy: String(e.createdBy ?? ''),
-        eventDivisions: [],
+        eventDivisions: Array.isArray(e.eventDivisions)
+          ? e.eventDivisions
+              .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+              .map((item) => ({
+                id: String(item.id ?? makeId('edv')),
+                name: clamp(String(item.name ?? 'Division'), 80),
+                coordinatorName: clamp(String(item.coordinatorName ?? 'TBD'), 120),
+                memberCount: Math.max(0, Math.min(5000, Number(item.memberCount ?? 0) || 0)),
+                completedTasks: Math.max(0, Number(item.completedTasks ?? 0) || 0),
+                totalTasks: Math.max(0, Number(item.totalTasks ?? 0) || 0),
+              }))
+          : [],
         committeeMembers: members.slice(0, 6).map((m) => ({
           id: m.id,
           fullName: m.fullName,
@@ -1263,6 +1275,31 @@ export async function updateEventStatus(
       status,
       updatedAt: serverTimestamp(),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateEventDivisions(
+  orgId: string,
+  eventId: string,
+  eventDivisions: EventDivision[],
+): Promise<EventDivision[]> {
+  const path = `organizations/${orgId}/events/${eventId}`;
+  const cleaned: EventDivision[] = eventDivisions.slice(0, 40).map((d) => ({
+    id: d.id && SAFE_ID_RE.test(d.id) ? d.id : makeId('edv'),
+    name: clamp(d.name, 80) || 'Division',
+    coordinatorName: clamp(d.coordinatorName, 120) || 'TBD',
+    memberCount: Math.max(0, Math.min(5000, Math.round(Number(d.memberCount) || 0))),
+    completedTasks: Math.max(0, Math.round(Number(d.completedTasks) || 0)),
+    totalTasks: Math.max(0, Math.round(Number(d.totalTasks) || 0)),
+  }));
+  try {
+    await updateDoc(doc(db, 'organizations', orgId, 'events', eventId), {
+      eventDivisions: cleaned,
+      updatedAt: serverTimestamp(),
+    });
+    return cleaned;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

@@ -16,7 +16,7 @@ export function TableContainer({
 
 export function TableHead({ children }: { children: React.ReactNode }) {
   return (
-    <thead className="border-b border-[var(--border-default)] bg-[var(--bg-surface-muted)]">
+    <thead className="border-b border-[var(--border-subtle)] bg-white/45 dark:bg-[#0f172a]/85 backdrop-blur-md">
       {children}
     </thead>
   );
@@ -66,8 +66,8 @@ export function TableRow({
             }
           : undefined
       }
-      className={`transition-colors duration-100 ${
-        onClick ? 'cursor-pointer hover:bg-[var(--bg-surface-muted)]/70' : 'hover:bg-[var(--bg-surface-muted)]/40'
+      className={`transition-colors duration-150 ${
+        onClick ? 'cursor-pointer hover:bg-white/48 dark:hover:bg-[#202d48]/75' : 'hover:bg-white/36 dark:hover:bg-[#202d48]/50'
       } ${className}`}
     >
       {children}

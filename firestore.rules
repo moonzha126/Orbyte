@@ -288,7 +288,7 @@ service cloud.firestore {
 
     function isValidCampusEvent(data, orgId, eventId) {
       return data.keys().hasAll(['id', 'organizationId', 'name', 'description', 'date', 'location', 'status', 'eventLeaderName', 'eventLeaderUid', 'committeeCount', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'organizationId', 'programId', 'programName', 'name', 'description', 'date', 'endDate', 'location', 'status', 'eventLeaderName', 'eventLeaderUid', 'committeeCount', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'programId', 'programName', 'name', 'description', 'date', 'endDate', 'location', 'status', 'eventLeaderName', 'eventLeaderUid', 'committeeCount', 'eventDivisions', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.id is string && data.id == eventId && isValidId(data.id) &&
         data.organizationId is string && data.organizationId == orgId &&
         isOptString(data, 'programId', 128) &&
@@ -302,6 +302,7 @@ service cloud.firestore {
         data.eventLeaderName is string && data.eventLeaderName.size() >= 1 && data.eventLeaderName.size() <= 120 &&
         data.eventLeaderUid is string && isValidId(data.eventLeaderUid) &&
         data.committeeCount is int && data.committeeCount >= 0 && data.committeeCount <= 5000 &&
+        (!('eventDivisions' in data) || (data.eventDivisions is list && data.eventDivisions.size() <= 40)) &&
         data.createdBy is string && isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -811,8 +812,8 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           (
-            (isOrgManager(orgId) && incoming().diff(existing()).affectedKeys().hasOnly(['programId', 'programName', 'name', 'description', 'date', 'endDate', 'location', 'status', 'eventLeaderName', 'eventLeaderUid', 'committeeCount', 'updatedAt'])) ||
-            (existing().status != 'completed' && isOrgMember(orgId) && (existing().eventLeaderUid == request.auth.uid || existing().createdBy == request.auth.uid) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'date', 'endDate', 'location', 'status', 'committeeCount', 'updatedAt'])) ||
+            (isOrgManager(orgId) && incoming().diff(existing()).affectedKeys().hasOnly(['programId', 'programName', 'name', 'description', 'date', 'endDate', 'location', 'status', 'eventLeaderName', 'eventLeaderUid', 'committeeCount', 'eventDivisions', 'updatedAt'])) ||
+            (existing().status != 'completed' && isOrgMember(orgId) && (existing().eventLeaderUid == request.auth.uid || existing().createdBy == request.auth.uid) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'date', 'endDate', 'location', 'status', 'committeeCount', 'eventDivisions', 'updatedAt'])) ||
             isAdmin()
           );
         allow delete: if isValidId(orgId) && isValidId(eventId) && (isOrgManager(orgId) || existing().createdBy == request.auth.uid || isAdmin());

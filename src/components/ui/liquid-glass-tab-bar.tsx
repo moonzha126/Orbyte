@@ -10,6 +10,7 @@ export interface LiquidGlassTabBarProps {
   items?: LiquidGlassTabItem[];
   value?: string;
   onChange?: (id: string) => void;
+  highlightId?: string;
   className?: string;
   variant?: 'auto' | 'light' | 'dark';
 }
@@ -78,6 +79,7 @@ export function LiquidGlassTabBar({
   items = DEFAULT_ITEMS,
   value: controlledValue,
   onChange,
+  highlightId,
   className = '',
   variant = 'auto',
 }: LiquidGlassTabBarProps) {
@@ -455,13 +457,13 @@ export function LiquidGlassTabBar({
         onContextMenu={(e) => e.preventDefault()}
         className="relative flex h-[62px] w-full cursor-grab touch-none items-center rounded-full px-[5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] active:cursor-grabbing"
       >
-        {/* Translucent glass surface paired with CampusOS Light/Dark borders */}
+        {/* Translucent Liquid Glass surface paired with Light/Dark specular rims */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 overflow-hidden rounded-full border-2 backdrop-blur-xl transition-colors ${
+          className={`pointer-events-none absolute inset-0 overflow-hidden rounded-full border backdrop-blur-2xl transition-colors ${
             isDarkVariant
-              ? 'border-[#b9a7db]/70 bg-[#25232b]/82 shadow-[0_12px_28px_-8px_rgba(0,0,0,0.65)]'
-              : 'border-[#25232b] bg-[#fffdf8]/85 dark:border-[#b9a7db]/70 dark:bg-[#25232b]/85 shadow-[0_12px_28px_-10px_rgba(37,35,43,0.38)] dark:shadow-[0_12px_28px_-8px_rgba(0,0,0,0.68)]'
+              ? 'border-white/18 bg-[#121830]/76 shadow-[0_18px_40px_-10px_rgba(2,6,20,0.72),inset_0_1px_0_rgba(255,255,255,0.22)]'
+              : 'border-white/85 bg-white/68 dark:border-white/16 dark:bg-[#121830]/76 shadow-[0_18px_40px_-12px_rgba(64,78,120,0.28),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_18px_40px_-10px_rgba(2,6,20,0.72)]'
           }`}
         >
           {/* Symmetric specular rim */}
@@ -490,23 +492,36 @@ export function LiquidGlassTabBar({
               gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`,
             }}
           >
-            {items.map((item, idx) => (
-              <div
-                key={item.id}
-                role="tab"
-                aria-selected={idx === activeIndex}
-                className={`flex h-full flex-col items-center justify-center gap-[3px] ${
-                  isDarkVariant
-                    ? 'text-[#ded3c6]'
-                    : 'text-[#25232b] dark:text-[#ded3c6]'
-                }`}
-              >
-                <span className="flex items-center justify-center">{item.icon}</span>
-                <span className="text-[10px] leading-[12px] font-semibold tracking-[-0.01em] whitespace-nowrap">
-                  {item.label}
-                </span>
-              </div>
-            ))}
+            {items.map((item, idx) => {
+              const isHighlighted = Boolean(highlightId && item.id === highlightId);
+              return (
+                <div
+                  key={item.id}
+                  role="tab"
+                  aria-selected={idx === activeIndex}
+                  className={`relative flex h-full flex-col items-center justify-center gap-[3px] ${
+                    isHighlighted
+                      ? 'text-white'
+                      : isDarkVariant
+                      ? 'text-[#c3cde8]'
+                      : 'text-[#42506d] dark:text-[#c3cde8]'
+                  }`}
+                >
+                  {isHighlighted ? (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-[3px] inset-y-[5px] rounded-full bg-gradient-to-br from-[#5271dc] via-[#6b86ee] to-[#7dd3e8] border border-white/65 shadow-[0_8px_20px_-4px_rgba(82,113,220,0.62),inset_0_1.5px_1.5px_rgba(255,255,255,0.78),inset_0_-1.5px_2px_rgba(52,80,196,0.35)]"
+                    >
+                      <span className="absolute inset-x-2 top-[2px] h-[38%] rounded-full bg-gradient-to-b from-white/55 to-transparent" />
+                    </span>
+                  ) : null}
+                  <span className="relative z-10 flex items-center justify-center">{item.icon}</span>
+                  <span className="relative z-10 text-[10px] leading-[12px] font-semibold tracking-[-0.01em] whitespace-nowrap">
+                    {item.label}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -521,12 +536,17 @@ export function LiquidGlassTabBar({
           <div
             ref={restFillRef}
             className={`absolute inset-0 rounded-full ${
-              isDarkVariant
-                ? 'bg-[#b9a7db]/22'
-                : 'bg-[#523b82]/12 dark:bg-[#b9a7db]/22'
+              highlightId && activeId === highlightId
+                ? 'bg-gradient-to-br from-[#5271dc]/20 via-[#6c86f0]/18 to-[#67d4e6]/24'
+                : isDarkVariant
+                ? 'bg-[#82a0ff]/24'
+                : 'bg-white/88 dark:bg-[#82a0ff]/24'
             }`}
             style={{
-              boxShadow: 'inset 0 1px 1px rgba(255, 255, 255, 0.4)',
+              boxShadow:
+                highlightId && activeId === highlightId
+                  ? '0 8px 20px -6px rgba(82, 113, 220, 0.45), inset 0 1.5px 2px rgba(255, 255, 255, 0.7)'
+                  : 'inset 0 1px 1px rgba(255, 255, 255, 0.4)',
             }}
           />
 
@@ -542,21 +562,34 @@ export function LiquidGlassTabBar({
                 gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`,
               }}
             >
-              {items.map((item) => (
-                <div
-                  key={item.id}
-                  className={`flex h-full flex-col items-center justify-center gap-[3px] ${
-                    isDarkVariant
-                      ? 'text-[#ffd447]'
-                      : 'text-[#523b82] dark:text-[#ffd447]'
-                  }`}
-                >
-                  <span className="flex items-center justify-center">{item.icon}</span>
-                  <span className="text-[10px] leading-[12px] font-bold tracking-[-0.01em] whitespace-nowrap">
-                    {item.label}
-                  </span>
-                </div>
-              ))}
+              {items.map((item) => {
+                const isHighlighted = Boolean(highlightId && item.id === highlightId);
+                return (
+                  <div
+                    key={item.id}
+                    className={`relative flex h-full flex-col items-center justify-center gap-[3px] ${
+                      isHighlighted
+                        ? 'text-white [filter:drop-shadow(0_1px_4px_rgba(32,52,148,0.38))]'
+                        : isDarkVariant
+                        ? 'text-[#93c5fd]'
+                        : 'text-[#3b5bdb] dark:text-[#93c5fd]'
+                    }`}
+                  >
+                    {isHighlighted ? (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-[3px] inset-y-[5px] rounded-full bg-gradient-to-br from-[#5271dc] via-[#6b86ee] to-[#67d4e6] border border-white/75 shadow-[0_8px_22px_-4px_rgba(82,113,220,0.68),inset_0_1.5px_2px_rgba(255,255,255,0.85),inset_0_-1.5px_2.5px_rgba(50,74,186,0.35)]"
+                      >
+                        <span className="absolute inset-x-2 top-[2px] h-[38%] rounded-full bg-gradient-to-b from-white/60 to-transparent" />
+                      </span>
+                    ) : null}
+                    <span className="relative z-10 flex items-center justify-center">{item.icon}</span>
+                    <span className="relative z-10 text-[10px] leading-[12px] font-bold tracking-[-0.01em] whitespace-nowrap">
+                      {item.label}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
 

@@ -5,7 +5,7 @@ export const ORBYTE_LOGO_SRC = '/assets/aistudio/orbyte_wordmark_orbit_eb6e17a4.
 export function OrbyteMark({ className = 'h-9 w-9' }: { className?: string }) {
   return (
     <div
-      className={`flex shrink-0 items-center justify-center rounded-[10px] border-2 border-[#25232b] bg-[#f8f4e8] shadow-[2px_2px_0px_0px_#25232b] dark:border-[#fff2e0] dark:shadow-[2px_2px_0px_0px_#0d0c11] ${className}`}
+      className={`flex shrink-0 items-center justify-center rounded-[12px] border border-white/85 bg-[#f8f5ff]/92 shadow-[0_8px_20px_-8px_rgba(64,78,120,0.28),inset_0_1px_0_rgba(255,255,255,0.95)] dark:border-white/25 dark:shadow-[0_8px_20px_-8px_rgba(0,0,0,0.55)] ${className}`}
       aria-hidden="true"
     >
       <svg viewBox="0 0 36 36" className="h-[78%] w-[78%]" fill="none">
@@ -53,7 +53,7 @@ export function BrandLogo({ collapsed = false, size = 'md', className = '' }: Br
 
   return (
     <div
-      className={`inline-flex items-center justify-center overflow-hidden rounded-[10px] border border-[#25232b]/15 bg-[#f8f4e8] dark:border-[#fff2e0]/25 ${wordmarkSizes[size]} ${className}`}
+      className={`inline-flex items-center justify-center overflow-hidden rounded-[12px] border border-white/80 bg-[#f8f4e8]/95 shadow-[0_6px_16px_-8px_rgba(64,78,120,0.24)] dark:border-white/25 ${wordmarkSizes[size]} ${className}`}
     >
       <img
         src={ORBYTE_LOGO_SRC}

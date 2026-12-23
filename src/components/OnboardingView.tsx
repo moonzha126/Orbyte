@@ -164,11 +164,11 @@ export function OnboardingView({
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <Card variant="yellow" padding="md" className="flex flex-col justify-between gap-5">
                 <div className="space-y-2">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-[8px] border-2 border-[#25232b] bg-[#fffdf8] text-[#25232b]">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-[8px] border-2 border-[#25232b] bg-[#fffdf8] text-[#25232b] dark:border-[#ffbd69]/50 dark:bg-[#ffbd69]/18 dark:text-[#ffbd69]">
                     <KeyRound className="h-4 w-4" />
                   </div>
-                  <h2 className="font-display text-lg font-bold text-[#25232b]">Join with Code</h2>
-                  <p className="text-xs text-[#25232b]/85 leading-relaxed">
+                  <h2 className="font-display text-lg font-bold text-[#25232b] dark:text-[#f1f4ff]">Join with Code</h2>
+                  <p className="text-xs text-[#25232b]/85 dark:text-[#aab6d1] leading-relaxed">
                     Have an invite code from your organization owner? Join the team and access shared files immediately.
                   </p>
                 </div>

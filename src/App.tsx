@@ -6,6 +6,7 @@ import { LandingPage } from './pages/LandingPage';
 import { OnboardingView } from './components/OnboardingView';
 import { DivisionsView } from './components/DivisionsModule';
 import { AppShell } from './components/layout/AppShell';
+import { LiquidMeteorCursor } from './components/ui/LiquidMeteorCursor';
 import { DashboardPage } from './pages/DashboardPage';
 import {
   AnnouncementsView,
@@ -24,28 +25,109 @@ import {
   loadOrganizationBundle,
   updateTaskDetails,
 } from './services/campusService';
+import { AlertTriangle, LogOut, RefreshCw } from 'lucide-react';
+import { Button } from './components/ui/Button';
 import type {
+  CampusEvent,
   NavRoute,
   Organization,
   OrganizationBundle,
+  TaskItem,
   TaskPriority,
   TaskStatus,
   UserMembership,
 } from './types/campus';
 
+function syncBundleMetrics(prev: OrganizationBundle, nextTasks: TaskItem[], nextEvents: CampusEvent[]): OrganizationBundle {
+  return {
+    ...prev,
+    tasks: nextTasks,
+    events: nextEvents.map((evt) => {
+      const evtTasks = nextTasks.filter((t) => t.contextType === 'event' && t.contextName === evt.name);
+      return {
+        ...evt,
+        completedTasks: evtTasks.filter((t) => t.status === 'done').length,
+        totalTasks: evtTasks.length,
+      };
+    }),
+    programs: prev.programs.map((prg) => {
+      const prgTasks = nextTasks.filter((t) => t.contextType === 'program' && t.contextName === prg.name);
+      const linkedEventCount = nextEvents.filter((e) => e.programId === prg.id).length;
+      return {
+        ...prg,
+        linkedEventCount,
+        completedTasks: prgTasks.filter((t) => t.status === 'done').length,
+        totalTasks: prgTasks.length,
+      };
+    }),
+    divisions: prev.divisions.map((div) => {
+      const divTasks = nextTasks.filter((t) => t.divisionName === div.name);
+      return {
+        ...div,
+        completedTasks: divTasks.filter((t) => t.status === 'done').length,
+        totalTasks: divTasks.length,
+      };
+    }),
+  };
+}
+
+function WorkspaceErrorScreen({
+  title,
+  message,
+  onRetry,
+  onSignOut,
+}: {
+  title: string;
+  message: string;
+  onRetry: () => void;
+  onSignOut: () => void;
+}) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] p-6">
+      <div className="w-full max-w-md space-y-5 rounded-[22px] border border-[var(--border-default)] bg-[var(--bg-surface-solid)]/94 dark:border-[#293550] dark:bg-[#131b30]/96 p-6 shadow-[var(--shadow-card)] backdrop-blur-2xl text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[14px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)] text-[var(--status-high-text)]">
+          <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+        </div>
+        <div className="space-y-1.5">
+          <h1 className="font-display text-xl font-bold text-[var(--text-primary)]">{title}</h1>
+          <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{message}</p>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
+          <Button variant="primary" size="sm" onClick={onRetry}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Try Again
+          </Button>
+          <Button variant="outline" size="sm" onClick={onSignOut}>
+            <LogOut className="h-3.5 w-3.5" />
+            Sign Out
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function LoadingScreen({ message }: { message: string }) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] p-6">
-      <div className="flex items-center gap-3 rounded-[14px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 py-4 shadow-[var(--shadow-card)]">
-        <span className="h-4 w-4 rounded-full border-2 border-[var(--brand-primary)] border-t-transparent animate-spin" />
-        <span className="font-mono text-xs font-medium">{message}</span>
+      <div className="flex items-center gap-4 rounded-[18px] border border-[var(--border-default)] bg-[var(--bg-surface-solid)]/90 px-6 py-4 shadow-[var(--shadow-card)] backdrop-blur-xl">
+        <div className="relative flex h-9 w-9 shrink-0 items-center justify-center" aria-hidden="true">
+          <span className="absolute inset-0 rounded-full border border-[var(--brand-primary)]/35 orbit-planet-spin">
+            <span className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-[var(--brand-primary)] shadow-[0_0_8px_rgba(155,123,255,0.75)]" />
+          </span>
+          <span className="absolute inset-[7px] rounded-full border border-[var(--accent-aurora)]/35 orbit-planet-spin-rev">
+            <span className="absolute -bottom-[3px] left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[var(--accent-aurora)]" />
+          </span>
+          <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent-stellar)]" />
+        </div>
+        <span className="font-mono text-xs font-medium text-[var(--text-primary)]">{message}</span>
       </div>
     </div>
   );
 }
 
 function OrbyteWorkspace() {
-  const { authReady, user, profile } = useFirebase();
+  const { authReady, user, profile, signOutUser } = useFirebase();
   const [activeRoute, setActiveRoute] = useState<NavRoute>('dashboard');
   const [memberships, setMemberships] = useState<UserMembership[]>([]);
   const [membershipsLoaded, setMembershipsLoaded] = useState(false);
@@ -53,6 +135,7 @@ function OrbyteWorkspace() {
   const [bundle, setBundle] = useState<OrganizationBundle | null>(null);
   const [bundleLoading, setBundleLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedDivisionId, setSelectedDivisionId] = useState<string | null>(null);
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
@@ -136,7 +219,7 @@ function OrbyteWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, activeMembership]);
+  }, [authReady, user, activeMembership, reloadTick]);
 
   const organizations: Organization[] = useMemo(
     () =>
@@ -202,22 +285,21 @@ function OrbyteWorkspace() {
   ) => {
     if (!bundle) return;
     await updateTaskDetails(bundle.organization.id, taskId, updates);
-    setBundle((prev) =>
-      prev
-        ? {
-            ...prev,
-            tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, ...updates } : t)),
-          }
-        : prev,
-    );
+    setBundle((prev) => {
+      if (!prev) return prev;
+      const nextTasks = prev.tasks.map((t) => (t.id === taskId ? { ...t, ...updates } : t));
+      return syncBundleMetrics(prev, nextTasks, prev.events);
+    });
   };
 
   const handleDeleteTask = async (taskId: string) => {
     if (!bundle) return;
     await deleteTask(bundle.organization.id, taskId);
-    setBundle((prev) =>
-      prev ? { ...prev, tasks: prev.tasks.filter((t) => t.id !== taskId) } : prev,
-    );
+    setBundle((prev) => {
+      if (!prev) return prev;
+      const nextTasks = prev.tasks.filter((t) => t.id !== taskId);
+      return syncBundleMetrics(prev, nextTasks, prev.events);
+    });
   };
 
   if (!authReady) {
@@ -244,6 +326,17 @@ function OrbyteWorkspace() {
     return <LoadingScreen message="Loading your organizations..." />;
   }
 
+  if (memberships.length === 0 && loadError) {
+    return (
+      <WorkspaceErrorScreen
+        title="Unable to Load Organizations"
+        message={loadError}
+        onRetry={() => void loadMemberships()}
+        onSignOut={() => void signOutUser()}
+      />
+    );
+  }
+
   if (memberships.length === 0 || showOnboardingModal) {
     return (
       <OnboardingView
@@ -254,11 +347,20 @@ function OrbyteWorkspace() {
     );
   }
 
+  if (loadError && !bundle) {
+    return (
+      <WorkspaceErrorScreen
+        title="Unable to Load Workspace"
+        message={loadError}
+        onRetry={() => setReloadTick((prev) => prev + 1)}
+        onSignOut={() => void signOutUser()}
+      />
+    );
+  }
+
   if (bundleLoading || !bundle) {
     return (
-      <LoadingScreen
-        message={loadError ? `Error: ${loadError}` : `Loading ${activeMembership?.orgName ?? 'workspace'}...`}
-      />
+      <LoadingScreen message={`Loading ${activeMembership?.orgName ?? 'workspace'}...`} />
     );
   }
 
@@ -329,7 +431,9 @@ function OrbyteWorkspace() {
           programs={bundle.programs}
           events={bundle.events}
           organization={bundle.organization}
-          onTasksChange={(next) => setBundle((prev) => (prev ? { ...prev, tasks: next } : prev))}
+          onTasksChange={(next) =>
+            setBundle((prev) => (prev ? syncBundleMetrics(prev, next, prev.events) : prev))
+          }
           onUpdateTask={handleUpdateTask}
           onDeleteTask={handleDeleteTask}
         />
@@ -350,7 +454,9 @@ function OrbyteWorkspace() {
           organization={bundle.organization}
           selectedEventId={selectedEventId}
           onSelectEvent={setSelectedEventId}
-          onEventsChange={(next) => setBundle((prev) => (prev ? { ...prev, events: next } : prev))}
+          onEventsChange={(next) =>
+            setBundle((prev) => (prev ? syncBundleMetrics(prev, prev.tasks, next) : prev))
+          }
         />
       ) : null}
 
@@ -424,6 +530,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
+        <LiquidMeteorCursor />
         <FirebaseProvider>
           <OrbyteWorkspace />
         </FirebaseProvider>

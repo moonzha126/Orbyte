@@ -7,9 +7,11 @@ import {
   Copy,
   FolderKanban,
   KeyRound,
+  Layers,
   LogOut,
   MapPin,
   Megaphone,
+  Pencil,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -20,6 +22,7 @@ import {
 import { PageContainer } from '../components/layout/PageContainer';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import {
   Badge,
   EventStatusBadge,
@@ -55,6 +58,7 @@ import {
   deleteProgram,
   getInitials,
   rotateInviteCode,
+  updateEventDivisions,
   updateEventStatus,
   updateMemberRole,
   updateOrganizationSettings,
@@ -67,6 +71,7 @@ import {
   type CampusEvent,
   type Division,
   type DocumentItem,
+  type EventDivision,
   type EventStatus,
   type Organization,
   type OrganizationMember,
@@ -96,9 +101,9 @@ function SimpleModal({
         type="button"
         aria-label="Close modal"
         onClick={onClose}
-        className="absolute inset-0 bg-[#191720]/65 backdrop-blur-xs cursor-pointer"
+        className="absolute inset-0 bg-[#191720]/65 dark:bg-[#0b1020]/78 backdrop-blur-xs cursor-pointer"
       />
-      <div className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-card)]">
+      <div className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] dark:bg-[#131b30]/96 text-[var(--text-primary)] shadow-[var(--shadow-card)]">
         <div className="retro-checker-bar h-2 w-full" aria-hidden="true" />
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
           <h2 className="font-display text-lg font-bold">{title}</h2>
@@ -498,6 +503,8 @@ export function ProgramsView({
   const [picName, setPicName] = useState(profile?.fullName ?? '');
   const [status, setStatus] = useState<ProgramStatus>('planning');
   const [busy, setBusy] = useState(false);
+  const [confirmDeleteProgram, setConfirmDeleteProgram] = useState<Program | null>(null);
+  const [deletingProgram, setDeletingProgram] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const canManage = isManagerRole(organization.currentUserRole);
@@ -540,11 +547,16 @@ export function ProgramsView({
   };
 
   const handleDelete = async (prgId: string) => {
+    setDeletingProgram(true);
+    setError(null);
     try {
       await deleteProgram(organization.id, prgId);
       onProgramsChange(programs.filter((p) => p.id !== prgId));
+      setConfirmDeleteProgram(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to delete program.');
+    } finally {
+      setDeletingProgram(false);
     }
   };
 
@@ -560,14 +572,43 @@ export function ProgramsView({
         </Button>
       }
     >
+      {error && !open && !confirmDeleteProgram ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-[12px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)] px-4 py-3 text-xs text-[var(--status-high-text)]"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setError(null)}
+            className="shrink-0 rounded-[6px] p-1 hover:bg-black/10 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-        {programs.map((program, idx) => {
+        {programs.map((program) => {
           const canEdit = canManage || (program.createdBy === user?.uid && program.status !== 'completed');
           const canDelete = canManage || program.createdBy === user?.uid;
+          const cardVariant =
+            program.status === 'active'
+              ? 'violet'
+              : program.status === 'completed'
+              ? 'mint'
+              : 'yellow';
+          const barTone =
+            program.status === 'active'
+              ? 'violet'
+              : program.status === 'completed'
+              ? 'mint'
+              : 'yellow';
           return (
             <Card
               key={program.id}
-              variant={idx % 3 === 0 ? 'violet' : idx % 3 === 1 ? 'mint' : 'blue'}
+              variant={cardVariant}
               padding="md"
               className="flex flex-col justify-between gap-5"
             >
@@ -582,7 +623,10 @@ export function ProgramsView({
                       <button
                         type="button"
                         aria-label={`Delete ${program.name}`}
-                        onClick={() => void handleDelete(program.id)}
+                        onClick={() => {
+                          setError(null);
+                          setConfirmDeleteProgram(program);
+                        }}
                         className="p-1 rounded-[6px] text-[var(--text-muted)] hover:text-[var(--status-high-text)] cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -605,7 +649,7 @@ export function ProgramsView({
                   label="Task Completion"
                   value={program.completedTasks}
                   max={Math.max(1, program.totalTasks)}
-                  tone={idx === 0 ? 'violet' : 'mint'}
+                  tone={barTone}
                 />
                 <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[var(--text-muted)]">
                   <span>PIC: {program.picName}</span>
@@ -675,6 +719,26 @@ export function ProgramsView({
           </form>
         </SimpleModal>
       ) : null}
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteProgram)}
+        title="Delete Work Program?"
+        description={
+          confirmDeleteProgram
+            ? `"${confirmDeleteProgram.name}" will be permanently deleted. Linked events will remain standalone.`
+            : ''
+        }
+        confirmLabel="Delete Program"
+        tone="danger"
+        busy={deletingProgram}
+        error={error}
+        onConfirm={() => {
+          if (confirmDeleteProgram) void handleDelete(confirmDeleteProgram.id);
+        }}
+        onCancel={() => {
+          if (!deletingProgram) setConfirmDeleteProgram(null);
+        }}
+      />
     </PageContainer>
   );
 }
@@ -705,9 +769,108 @@ export function EventsView({
   const [status, setStatus] = useState<EventStatus>('upcoming');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeleteDivision, setConfirmDeleteDivision] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+
+  // Card 4: Event Divisions add/edit state
+  const [divFormOpen, setDivFormOpen] = useState(false);
+  const [editingDivId, setEditingDivId] = useState<string | null>(null);
+  const [divName, setDivName] = useState('');
+  const [divCoordinator, setDivCoordinator] = useState('');
+  const [divMemberCount, setDivMemberCount] = useState('1');
+  const [divBusy, setDivBusy] = useState(false);
+  const [divError, setDivError] = useState<string | null>(null);
 
   const activeEvent = events.find((e) => e.id === selectedEventId) ?? null;
   const canManage = isManagerRole(organization.currentUserRole);
+
+  const resetDivisionForm = () => {
+    setDivFormOpen(false);
+    setEditingDivId(null);
+    setDivName('');
+    setDivCoordinator('');
+    setDivMemberCount('1');
+    setDivError(null);
+  };
+
+  const openAddDivision = () => {
+    setEditingDivId(null);
+    setDivName('');
+    setDivCoordinator(profile?.fullName ?? '');
+    setDivMemberCount('1');
+    setDivError(null);
+    setDivFormOpen(true);
+  };
+
+  const openEditDivision = (division: EventDivision) => {
+    setEditingDivId(division.id);
+    setDivName(division.name);
+    setDivCoordinator(division.coordinatorName);
+    setDivMemberCount(String(division.memberCount));
+    setDivError(null);
+    setDivFormOpen(true);
+  };
+
+  const handleSaveDivision = async (e: React.FormEvent, evt: CampusEvent) => {
+    e.preventDefault();
+    const cleanName = divName.trim();
+    if (cleanName.length < 2) {
+      setDivError('Nama divisi minimal 2 karakter.');
+      return;
+    }
+    const parsedCount = Math.max(0, Math.min(5000, Math.round(Number(divMemberCount) || 0)));
+    const cleanCoord = divCoordinator.trim() || 'TBD';
+
+    setDivBusy(true);
+    setDivError(null);
+    try {
+      const nextDivisions: EventDivision[] = editingDivId
+        ? evt.eventDivisions.map((d) =>
+            d.id === editingDivId
+              ? { ...d, name: cleanName, coordinatorName: cleanCoord, memberCount: parsedCount }
+              : d,
+          )
+        : [
+            ...evt.eventDivisions,
+            {
+              id: `edv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+              name: cleanName,
+              coordinatorName: cleanCoord,
+              memberCount: parsedCount,
+              completedTasks: 0,
+              totalTasks: 0,
+            },
+          ];
+      const saved = await updateEventDivisions(organization.id, evt.id, nextDivisions);
+      onEventsChange(events.map((item) => (item.id === evt.id ? { ...item, eventDivisions: saved } : item)));
+      resetDivisionForm();
+    } catch (err) {
+      setDivError(err instanceof Error ? err.message : 'Gagal menyimpan divisi event.');
+    } finally {
+      setDivBusy(false);
+    }
+  };
+
+  const handleDeleteDivision = async (evt: CampusEvent, divisionId: string) => {
+    setDivBusy(true);
+    setDivError(null);
+    try {
+      const nextDivisions = evt.eventDivisions.filter((d) => d.id !== divisionId);
+      const saved = await updateEventDivisions(organization.id, evt.id, nextDivisions);
+      onEventsChange(events.map((item) => (item.id === evt.id ? { ...item, eventDivisions: saved } : item)));
+      if (editingDivId === divisionId) {
+        resetDivisionForm();
+      }
+      setConfirmDeleteDivision(null);
+    } catch (err) {
+      setDivError(err instanceof Error ? err.message : 'Gagal menghapus divisi event.');
+    } finally {
+      setDivBusy(false);
+    }
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -757,6 +920,7 @@ export function EventsView({
     try {
       await deleteEvent(organization.id, evtId);
       onEventsChange(events.filter((e) => e.id !== evtId));
+      setConfirmDeleteId(null);
       if (selectedEventId === evtId) onSelectEvent(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to delete event.');
@@ -765,13 +929,23 @@ export function EventsView({
 
   if (activeEvent) {
     const canEdit = canManage || activeEvent.eventLeaderUid === user?.uid || activeEvent.createdBy === user?.uid;
+    const canEditDivisions =
+      canManage ||
+      (activeEvent.status !== 'completed' &&
+        (activeEvent.eventLeaderUid === user?.uid || activeEvent.createdBy === user?.uid));
+    const taskPct =
+      activeEvent.totalTasks > 0
+        ? Math.round((activeEvent.completedTasks / activeEvent.totalTasks) * 100)
+        : 0;
+    const eventDivisions = activeEvent.eventDivisions ?? [];
+
     return (
       <PageContainer
         meta={`${organization.name} · Event Workspace`}
         title={activeEvent.name}
         description={activeEvent.description}
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {canEdit ? (
               <Select
                 aria-label="Event status"
@@ -786,90 +960,511 @@ export function EventsView({
                 ]}
               />
             ) : null}
-            <Button variant="secondary" size="sm" onClick={() => onSelectEvent(null)}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                resetDivisionForm();
+                setConfirmDeleteId(null);
+                onSelectEvent(null);
+              }}
+            >
               <ArrowLeft className="h-4 w-4" />
               All Events
             </Button>
           </div>
         }
       >
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Card variant="hero" padding="sm" className="space-y-1.5">
-            <div className="font-mono text-[11px] text-[var(--bg-hero-muted)]">Access Layer</div>
-            <div className="font-display text-lg font-bold text-[var(--bg-hero-foreground)]">
-              Event: {activeEvent.currentUserEventRole ?? 'Committee'}
-            </div>
-            <p className="font-mono text-[11px] text-[var(--bg-hero-muted)]">
-              Org Role: {organization.currentUserRole}
-            </p>
-          </Card>
-
-          <Card variant="default" padding="sm" className="space-y-1.5">
-            <div className="font-display text-xs sm:text-[13px] font-semibold text-[var(--text-muted)]">Date &amp; Venue</div>
-            <div className="font-display text-xl font-bold tabular-nums text-[var(--text-primary)]">
-              {formatShortDate(activeEvent.date)}
-            </div>
-            <p className="text-sm text-[var(--text-secondary)]">{activeEvent.location}</p>
-          </Card>
-
-          <Card variant="blue" padding="sm" className="space-y-1.5">
-            <div className="font-display text-xs sm:text-[13px] font-semibold text-[var(--text-secondary)]">Leader &amp; Program</div>
-            <div className="font-display text-xl font-bold text-[var(--text-primary)]">
-              {activeEvent.eventLeaderName}
-            </div>
-            <p className="text-sm text-[var(--text-secondary)]">
-              {activeEvent.programName ? `Program: ${activeEvent.programName}` : 'Standalone event'}
-            </p>
-          </Card>
-        </div>
-
-        <Card variant="default" padding="none">
-          <div className="border-b border-[var(--border-subtle)] p-5 flex items-center justify-between">
-            <div className="space-y-1">
-              <h2 className="font-display text-xl sm:text-[22px] font-bold tracking-[-0.02em]">Committee Members</h2>
-              <p className="text-sm text-[var(--text-secondary)]">
-                Synced directly from your organization directory.
+        {/* Boxes 1–3: Asymmetric Bento Grid matching mobile reference */}
+        <div className="grid grid-cols-12 gap-3 sm:gap-4">
+          {/* Box 1: Left tall card spanning 2 rows — Access Layer + Date & Venue */}
+          <Card
+            variant="hero"
+            padding="none"
+            className="col-span-7 row-span-2 lg:col-span-8 flex flex-col justify-between p-3.5 sm:p-5 min-w-0"
+          >
+            <div className="space-y-1 sm:space-y-1.5">
+              <div className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.08em] text-[var(--bg-hero-muted)]">
+                Access Layer
+              </div>
+              <div className="font-display text-[15px] sm:text-xl font-bold leading-snug text-[var(--bg-hero-foreground)] break-words">
+                Event: {activeEvent.currentUserEventRole ?? 'Committee'}
+              </div>
+              <p className="font-mono text-[11px] text-[var(--bg-hero-muted)] leading-snug break-words">
+                Org Role: {organization.currentUserRole}
               </p>
             </div>
-            {canEdit ? (
-              <Button variant="ghost" size="sm" onClick={() => void handleDelete(activeEvent.id)}>
-                <Trash2 className="h-3.5 w-3.5 text-[var(--status-high-text)]" />
-                <span className="text-[var(--status-high-text)]">Delete Event</span>
-              </Button>
-            ) : null}
-          </div>
-          <TableContainer>
-            <TableHead>
-              <tr>
-                <TableHeaderCell>Member</TableHeaderCell>
-                <TableHeaderCell>Division</TableHeaderCell>
-                <TableHeaderCell>Event Role</TableHeaderCell>
-                <TableHeaderCell>Org Role</TableHeaderCell>
-              </tr>
-            </TableHead>
-            <TableBody>
-              {activeEvent.committeeMembers.map((member) => (
-                <TableRow key={member.id}>
-                  <TableCell className="whitespace-nowrap">
-                    <span className="inline-flex items-center gap-2 font-medium">
-                      <span className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] font-mono text-[10px] font-bold">
-                        {member.initials}
-                      </span>
-                      {member.fullName}
+
+            <div className="my-3 sm:my-4 border-t border-white/15" />
+
+            <div className="space-y-1 sm:space-y-1.5">
+              <div className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.08em] text-[var(--bg-hero-muted)]">
+                Date &amp; Venue
+              </div>
+              <div className="font-display text-base sm:text-2xl font-bold leading-tight tabular-nums text-[var(--bg-hero-foreground)]">
+                {formatShortDate(activeEvent.date)}
+                {activeEvent.endDate && activeEvent.endDate !== activeEvent.date ? (
+                  <span className="block sm:inline text-xs sm:text-sm font-semibold text-[var(--bg-hero-muted)] sm:ml-2">
+                    – {formatShortDate(activeEvent.endDate)}
+                  </span>
+                ) : null}
+              </div>
+              <p className="flex items-start gap-1.5 text-xs sm:text-sm text-[var(--bg-hero-muted)] leading-snug break-words">
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-85" aria-hidden="true" />
+                <span className="min-w-0">{activeEvent.location}</span>
+              </p>
+            </div>
+          </Card>
+
+          {/* Box 2: Top-right compact card — Status & Readiness */}
+          <Card
+            variant="violet"
+            padding="none"
+            className="col-span-5 lg:col-span-4 flex flex-col justify-between gap-2 p-3.5 sm:p-4 min-w-0"
+          >
+            <div className="space-y-1.5">
+              <div className="font-mono text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Readiness
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <EventStatusBadge status={activeEvent.status} />
+                <span className="font-display text-lg sm:text-2xl font-bold tabular-nums text-[var(--text-primary)]">
+                  {taskPct}%
+                </span>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]/65">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#5271dc] to-[#67d4e6] transition-all duration-300"
+                  style={{ width: `${taskPct}%` }}
+                />
+              </div>
+              <div className="font-mono text-[10px] sm:text-[11px] tabular-nums text-[var(--text-secondary)]">
+                {activeEvent.completedTasks}/{activeEvent.totalTasks} tasks done
+              </div>
+            </div>
+          </Card>
+
+          {/* Box 3: Bottom-right compact card — Committee & Divisions snapshot */}
+          <Card
+            variant="mint"
+            padding="none"
+            className="col-span-5 lg:col-span-4 flex flex-col justify-between gap-2 p-3.5 sm:p-4 min-w-0"
+          >
+            <div className="font-mono text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Committee
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="min-w-0">
+                <div className="font-display text-lg sm:text-2xl font-bold leading-none tabular-nums text-[var(--text-primary)]">
+                  {activeEvent.committeeMembers.length}
+                </div>
+                <div className="mt-1 flex items-center gap-1 text-[10px] sm:text-[11px] text-[var(--text-secondary)]">
+                  <Users className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Members</span>
+                </div>
+              </div>
+              <div className="min-w-0 border-l border-[var(--border-subtle)] pl-2">
+                <div className="font-display text-lg sm:text-2xl font-bold leading-none tabular-nums text-[var(--text-primary)]">
+                  {eventDivisions.length}
+                </div>
+                <div className="mt-1 flex items-center gap-1 text-[10px] sm:text-[11px] text-[var(--text-secondary)]">
+                  <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Divisi</span>
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          {/* Box 4: Full-width middle card — Leader & Program + Add/Edit Event Divisions */}
+          <Card variant="blue" padding="none" className="col-span-12 p-4 sm:p-5 space-y-4 min-w-0">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="space-y-1 min-w-0">
+                <div className="font-display text-xs sm:text-[13px] font-semibold text-[var(--text-secondary)]">
+                  Leader &amp; Program
+                </div>
+                <div className="font-display text-xl sm:text-2xl font-bold leading-tight text-[var(--text-primary)] break-words">
+                  {activeEvent.eventLeaderName}
+                </div>
+                <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+                  {activeEvent.programName ? `Program: ${activeEvent.programName}` : 'Standalone event'}
+                </p>
+              </div>
+              {canEditDivisions ? (
+                <Button
+                  variant="accent"
+                  size="sm"
+                  className="self-start shrink-0"
+                  onClick={openAddDivision}
+                >
+                  <Plus className="h-4 w-4" />
+                  Tambah Divisi
+                </Button>
+              ) : null}
+            </div>
+
+            {/* Subtle orbital milestone timeline */}
+            {(() => {
+              const stages: { id: EventStatus; label: string; dot: string; glow: string }[] = [
+                {
+                  id: 'upcoming',
+                  label: 'Upcoming',
+                  dot: 'bg-[#45b8ff]',
+                  glow: 'shadow-[0_0_10px_rgba(69,184,255,0.65)]',
+                },
+                {
+                  id: 'preparation',
+                  label: 'Prep',
+                  dot: 'bg-[#ffbd69]',
+                  glow: 'shadow-[0_0_10px_rgba(255,189,105,0.65)]',
+                },
+                {
+                  id: 'live',
+                  label: 'Live',
+                  dot: 'bg-[#ff718a]',
+                  glow: 'shadow-[0_0_10px_rgba(255,113,138,0.65)]',
+                },
+                {
+                  id: 'completed',
+                  label: 'Done',
+                  dot: 'bg-[#43e6d1]',
+                  glow: 'shadow-[0_0_10px_rgba(67,230,209,0.65)]',
+                },
+              ];
+              const activeIndex = Math.max(
+                0,
+                stages.findIndex((stage) => stage.id === activeEvent.status),
+              );
+              const progressPct = (activeIndex / (stages.length - 1)) * 100;
+              return (
+                <div className="border-t border-[var(--border-subtle)] pt-3.5" aria-label="Event milestone progress">
+                  <div className="relative px-2">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-4 right-4 top-[9px] h-[2px] rounded-full bg-[var(--border-default)]/65 dark:bg-[#293550]"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-4 top-[9px] h-[2px] rounded-full bg-gradient-to-r from-[#45b8ff] via-[#9b7bff] to-[#43e6d1] transition-all duration-500"
+                      style={{ width: `calc((100% - 2rem) * ${progressPct / 100})` }}
+                    />
+                    <div className="relative grid grid-cols-4 gap-1">
+                      {stages.map((stage, sIdx) => {
+                        const isReached = sIdx <= activeIndex;
+                        const isCurrent = sIdx === activeIndex;
+                        return (
+                          <div key={stage.id} className="flex flex-col items-center gap-1.5 min-w-0">
+                            <span
+                              className={`flex h-5 w-5 items-center justify-center rounded-full border transition-all duration-300 ${
+                                isCurrent
+                                  ? 'border-white/70 bg-[var(--bg-surface)] dark:border-[#f1f4ff]/65 dark:bg-[#19243c] scale-110'
+                                  : isReached
+                                  ? 'border-[var(--border-strong)]/30 bg-[var(--bg-surface)]/90 dark:border-[#293550] dark:bg-[#131b30]'
+                                  : 'border-[var(--border-default)] bg-[var(--bg-surface-muted)] dark:border-[#293550] dark:bg-[#0f172a]'
+                              }`}
+                            >
+                              <span
+                                className={`h-2 w-2 rounded-full transition-opacity ${
+                                  isReached ? `${stage.dot} ${isCurrent ? `${stage.glow} cosmic-beacon` : ''}` : 'bg-[var(--text-muted)]/40'
+                                }`}
+                              />
+                            </span>
+                            <span
+                              className={`truncate font-mono text-[10px] font-semibold tracking-wide ${
+                                isCurrent
+                                  ? 'text-[var(--text-primary)]'
+                                  : isReached
+                                  ? 'text-[var(--text-secondary)]'
+                                  : 'text-[var(--text-muted)]'
+                              }`}
+                            >
+                              {stage.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="border-t border-[var(--border-subtle)] pt-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-[var(--brand-primary)]" aria-hidden="true" />
+                  <h3 className="font-display text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                    Divisi Event
+                  </h3>
+                  <Badge tone="violet">{eventDivisions.length}</Badge>
+                </div>
+              </div>
+
+              {divError ? (
+                <div
+                  role="alert"
+                  className="rounded-[12px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)] px-3 py-2 text-xs text-[var(--status-high-text)]"
+                >
+                  {divError}
+                </div>
+              ) : null}
+
+              {divFormOpen ? (
+                <form
+                  onSubmit={(e) => void handleSaveDivision(e, activeEvent)}
+                  className="rounded-[16px] border border-[var(--border-default)] bg-[var(--bg-surface)]/80 p-3.5 sm:p-4 space-y-3 backdrop-blur-xl"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+                      {editingDivId ? 'Edit Divisi Event' : 'Tambah Divisi Baru'}
                     </span>
-                  </TableCell>
-                  <TableCell className="text-xs text-[var(--text-secondary)]">{member.eventDivision}</TableCell>
-                  <TableCell>
-                    <Badge tone={member.eventRole === 'Event Leader' ? 'yellow' : 'violet'}>
-                      {member.eventRole}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="font-mono text-[11px] text-[var(--text-muted)]">{member.orgRole}</TableCell>
-                </TableRow>
+                    <button
+                      type="button"
+                      onClick={resetDivisionForm}
+                      aria-label="Tutup form divisi"
+                      className="rounded-[8px] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <Input
+                      label="Nama Divisi"
+                      value={divName}
+                      onChange={(e) => setDivName(e.target.value)}
+                      placeholder="mis. Acara, Humas, Logistik"
+                    />
+                    <Input
+                      label="Koordinator"
+                      value={divCoordinator}
+                      onChange={(e) => setDivCoordinator(e.target.value)}
+                      placeholder="Nama koordinator"
+                    />
+                    <Input
+                      label="Jumlah Anggota"
+                      type="number"
+                      min={0}
+                      max={5000}
+                      value={divMemberCount}
+                      onChange={(e) => setDivMemberCount(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex flex-wrap justify-end gap-2 pt-1">
+                    <Button type="button" variant="outline" size="sm" onClick={resetDivisionForm}>
+                      Batal
+                    </Button>
+                    <Button type="submit" variant="primary" size="sm" disabled={divBusy}>
+                      {divBusy ? 'Menyimpan...' : editingDivId ? 'Simpan Perubahan' : 'Simpan Divisi'}
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
+
+              {eventDivisions.length > 0 ? (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {eventDivisions.map((division) => (
+                    <div
+                      key={division.id}
+                      className="flex items-start justify-between gap-2.5 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/65 p-3 backdrop-blur-md transition-colors hover:border-[var(--border-default)]"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="truncate font-display text-sm font-bold text-[var(--text-primary)]">
+                          {division.name}
+                        </div>
+                        <div className="truncate text-xs text-[var(--text-secondary)]">
+                          Koor: {division.coordinatorName}
+                        </div>
+                        <div className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                          {division.memberCount} anggota
+                        </div>
+                      </div>
+                      {canEditDivisions ? (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditDivision(division)}
+                            aria-label={`Edit divisi ${division.name}`}
+                            className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/75 p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-default)] cursor-pointer transition-colors"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={divBusy}
+                            onClick={() => {
+                              setDivError(null);
+                              setConfirmDeleteDivision({ id: division.id, name: division.name });
+                            }}
+                            aria-label={`Hapus divisi ${division.name}`}
+                            className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]/75 p-1.5 text-[var(--text-muted)] hover:text-[var(--status-high-text)] hover:border-[var(--status-high-border)] cursor-pointer transition-colors disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2 rounded-[14px] border border-dashed border-[var(--border-default)] bg-[var(--bg-surface)]/35 px-4 py-3.5 text-xs text-[var(--text-secondary)] sm:flex-row sm:items-center sm:justify-between">
+                  <span>
+                    Belum ada divisi kepanitiaan untuk event ini.
+                  </span>
+                  {canEditDivisions ? (
+                    <button
+                      type="button"
+                      onClick={openAddDivision}
+                      className="self-start font-semibold text-[var(--brand-primary)] hover:underline cursor-pointer sm:self-auto"
+                    >
+                      + Tambah divisi pertama
+                    </button>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* Box 5: Full-width bottom card — Committee Members (clean header & non-clipped mobile cards) */}
+          <Card variant="default" padding="none" className="col-span-12 overflow-hidden min-w-0">
+            <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+              <div className="min-w-0 space-y-1">
+                <h2 className="font-display text-lg sm:text-[22px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
+                  Committee Members
+                </h2>
+                <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+                  Synced directly from your organization directory (up to 6 members).
+                </p>
+              </div>
+              {canEdit ? (
+                confirmDeleteId === activeEvent.id ? (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setConfirmDeleteId(null)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="bg-[var(--status-high-text)] border-[var(--status-high-text)] text-white hover:opacity-90"
+                      onClick={() => void handleDelete(activeEvent.id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Confirm Delete
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="self-start shrink-0 sm:self-auto border border-[var(--status-high-border)]/45 bg-[var(--status-high-bg)]/45 hover:bg-[var(--status-high-bg)]"
+                    onClick={() => setConfirmDeleteId(activeEvent.id)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-[var(--status-high-text)]" />
+                    <span className="text-[var(--status-high-text)]">Delete Event</span>
+                  </Button>
+                )
+              ) : null}
+            </div>
+
+            {error ? (
+              <div
+                role="alert"
+                className="mx-4 mt-4 rounded-[12px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)] px-3 py-2 text-xs text-[var(--status-high-text)] sm:mx-5"
+              >
+                {error}
+              </div>
+            ) : null}
+
+            {/* Mobile stacked cards — prevents horizontal clipping */}
+            <div className="divide-y divide-[var(--border-subtle)] sm:hidden">
+              {activeEvent.committeeMembers.map((member) => (
+                <div key={member.id} className="flex items-start gap-3 p-4">
+                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] font-mono text-[11px] font-bold text-[var(--text-primary)]">
+                    {member.initials}
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                        {member.fullName}
+                      </span>
+                      <Badge tone={member.eventRole === 'Event Leader' ? 'yellow' : 'violet'}>
+                        {member.eventRole}
+                      </Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
+                      <span className="text-[var(--text-secondary)]">
+                        Divisi: <strong className="font-medium text-[var(--text-primary)]">{member.eventDivision}</strong>
+                      </span>
+                      <span className="font-mono text-[var(--text-muted)]">
+                        {member.orgRole}
+                      </span>
+                    </div>
+                  </div>
+                </div>
               ))}
-            </TableBody>
-          </TableContainer>
-        </Card>
+            </div>
+
+            {/* Tablet / Desktop table */}
+            <div className="hidden sm:block">
+              <TableContainer>
+                <TableHead>
+                  <tr>
+                    <TableHeaderCell>Member</TableHeaderCell>
+                    <TableHeaderCell>Division</TableHeaderCell>
+                    <TableHeaderCell>Event Role</TableHeaderCell>
+                    <TableHeaderCell>Org Role</TableHeaderCell>
+                  </tr>
+                </TableHead>
+                <TableBody>
+                  {activeEvent.committeeMembers.map((member) => (
+                    <TableRow key={member.id}>
+                      <TableCell className="whitespace-nowrap">
+                        <span className="inline-flex items-center gap-2 font-medium">
+                          <span className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] font-mono text-[10px] font-bold">
+                            {member.initials}
+                          </span>
+                          {member.fullName}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-xs text-[var(--text-secondary)]">{member.eventDivision}</TableCell>
+                      <TableCell>
+                        <Badge tone={member.eventRole === 'Event Leader' ? 'yellow' : 'violet'}>
+                          {member.eventRole}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="font-mono text-[11px] text-[var(--text-muted)]">{member.orgRole}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </TableContainer>
+            </div>
+          </Card>
+        </div>
+        <ConfirmDialog
+          open={Boolean(confirmDeleteDivision)}
+          title="Hapus Divisi Event?"
+          description={
+            confirmDeleteDivision
+              ? `Divisi "${confirmDeleteDivision.name}" akan dihapus dari ${activeEvent.name}.`
+              : ''
+          }
+          confirmLabel="Hapus Divisi"
+          tone="danger"
+          busy={divBusy}
+          error={divError}
+          onConfirm={() => {
+            if (confirmDeleteDivision) {
+              void handleDeleteDivision(activeEvent, confirmDeleteDivision.id);
+            }
+          }}
+          onCancel={() => {
+            if (!divBusy) setConfirmDeleteDivision(null);
+          }}
+        />
       </PageContainer>
     );
   }
@@ -900,7 +1495,7 @@ export function EventsView({
                 <div
                   className={`flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-[14px] border ${
                     idx === 0
-                      ? 'border-[#25232b]/25 bg-[#fffdf8]/85 text-[#25232b]'
+                      ? 'border-[#25232b]/25 bg-[#fffdf8]/85 text-[#25232b] dark:border-[#ffbd69]/35 dark:bg-[#19243c] dark:text-[#ffbd69]'
                       : 'border-[var(--border-default)] bg-[var(--bg-surface)]/80 text-[var(--text-primary)]'
                   }`}
                 >
@@ -910,12 +1505,12 @@ export function EventsView({
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <EventStatusBadge status={evt.status} />
-                    <span className={`font-mono text-xs ${idx === 0 ? 'text-[#25232b]/75' : 'text-[var(--text-muted)]'}`}>
+                    <span className={`font-mono text-xs ${idx === 0 ? 'text-[#25232b]/75 dark:text-[#aab6d1]' : 'text-[var(--text-muted)]'}`}>
                       {evt.programName ?? 'Standalone event'}
                     </span>
                   </div>
-                  <h2 className={`font-display text-xl sm:text-2xl font-bold tracking-[-0.02em] ${idx === 0 ? 'text-[#25232b]' : 'text-[var(--text-primary)]'}`}>{evt.name}</h2>
-                  <p className={`text-sm leading-relaxed ${idx === 0 ? 'text-[#25232b]/85' : 'text-[var(--text-secondary)]'}`}>{evt.description}</p>
+                  <h2 className={`font-display text-xl sm:text-2xl font-bold tracking-[-0.02em] ${idx === 0 ? 'text-[#25232b] dark:text-[#f1f4ff]' : 'text-[var(--text-primary)]'}`}>{evt.name}</h2>
+                  <p className={`text-sm leading-relaxed ${idx === 0 ? 'text-[#25232b]/85 dark:text-[#aab6d1]' : 'text-[var(--text-secondary)]'}`}>{evt.description}</p>
                 </div>
               </div>
 
@@ -1072,6 +1667,8 @@ export function AnnouncementsView({
   const [audience, setAudience] = useState('All Members');
   const [pinned, setPinned] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmDeleteNotice, setConfirmDeleteNotice] = useState<AnnouncementItem | null>(null);
+  const [deletingNotice, setDeletingNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const canManage = isManagerRole(organization.currentUserRole);
@@ -1109,11 +1706,16 @@ export function AnnouncementsView({
   };
 
   const handleDelete = async (id: string) => {
+    setDeletingNotice(true);
+    setError(null);
     try {
       await deleteAnnouncement(organization.id, id);
       onAnnouncementsChange(announcements.filter((a) => a.id !== id));
+      setConfirmDeleteNotice(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to delete announcement.');
+    } finally {
+      setDeletingNotice(false);
     }
   };
 
@@ -1129,6 +1731,23 @@ export function AnnouncementsView({
         </Button>
       }
     >
+      {error && !open && !confirmDeleteNotice ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-[12px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)] px-4 py-3 text-xs text-[var(--status-high-text)]"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setError(null)}
+            className="shrink-0 rounded-[6px] p-1 hover:bg-black/10 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
+
       <div className="space-y-4">
         {announcements.map((item) => {
           const canDelete = canManage || item.authorUid === user?.uid;
@@ -1147,7 +1766,10 @@ export function AnnouncementsView({
                   <button
                     type="button"
                     aria-label={`Delete ${item.title}`}
-                    onClick={() => void handleDelete(item.id)}
+                    onClick={() => {
+                      setError(null);
+                      setConfirmDeleteNotice(item);
+                    }}
                     className="p-1 rounded-[6px] text-[var(--text-muted)] hover:text-[var(--status-high-text)] cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -1195,6 +1817,26 @@ export function AnnouncementsView({
           </form>
         </SimpleModal>
       ) : null}
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteNotice)}
+        title="Delete Announcement?"
+        description={
+          confirmDeleteNotice
+            ? `"${confirmDeleteNotice.title}" will be removed for every organization member.`
+            : ''
+        }
+        confirmLabel="Delete Notice"
+        tone="danger"
+        busy={deletingNotice}
+        error={error}
+        onConfirm={() => {
+          if (confirmDeleteNotice) void handleDelete(confirmDeleteNotice.id);
+        }}
+        onCancel={() => {
+          if (!deletingNotice) setConfirmDeleteNotice(null);
+        }}
+      />
     </PageContainer>
   );
 }
@@ -1277,16 +1919,16 @@ export function MembersView({
       {/* Shareable Invite Code Card */}
       <Card variant="yellow" padding="md" className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 font-mono text-xs font-bold text-[#25232b]">
+          <div className="flex items-center gap-2 font-mono text-xs font-bold text-[#25232b] dark:text-[#ffbd69]">
             <KeyRound className="h-4 w-4" />
-            Team Invite Code
+            <span className="dark:text-[#f1f4ff]">Team Invite Code</span>
           </div>
-          <p className="text-xs text-[#25232b]/85 max-w-xl">
+          <p className="text-xs text-[#25232b]/85 dark:text-[#aab6d1] max-w-xl">
             Send this code to classmates or committee members. After signing in with Google, they can choose &ldquo;Join with Code&rdquo; to enter this workspace immediately.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <span className="rounded-[8px] border-2 border-[#25232b] bg-[#fffdf8] px-3.5 py-2 font-mono text-sm font-bold tracking-widest text-[#25232b] select-all">
+          <span className="rounded-[8px] border-2 border-[#25232b] bg-[#fffdf8] px-3.5 py-2 font-mono text-sm font-bold tracking-widest text-[#25232b] dark:border-[#ffbd69]/45 dark:bg-[#0f172a] dark:text-[#ffbd69] select-all">
             {organization.inviteCode || '—'}
           </span>
           <Button variant="primary" size="sm" onClick={() => void handleCopyCode()}>

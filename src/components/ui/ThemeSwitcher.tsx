@@ -20,7 +20,7 @@ export function ThemeSwitcher({ compact = false }: ThemeSwitcherProps) {
     <div
       role="radiogroup"
       aria-label="Theme preference"
-      className="inline-flex items-center gap-0.5 rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] p-0.5 shrink-0"
+      className="inline-flex items-center gap-0.5 rounded-[12px] border border-white/75 dark:border-[#293550] bg-white/45 dark:bg-[#0f172a]/85 backdrop-blur-xl p-1 shadow-[inset_0_1px_2px_rgba(64,78,120,0.06)] dark:shadow-none shrink-0"
     >
       {THEME_OPTIONS.map((option) => {
         const isActive = preference === option.id;
@@ -33,12 +33,12 @@ export function ThemeSwitcher({ compact = false }: ThemeSwitcherProps) {
             aria-label={`${option.label} theme`}
             title={`${option.label} theme`}
             onClick={() => setPreference(option.id)}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-[6px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-[9px] font-medium whitespace-nowrap cursor-pointer transition-all duration-150 ${
               compact ? 'h-8 w-8' : 'h-8 px-2.5 text-xs'
             } ${
               isActive
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-xs'
-                : 'border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                ? 'bg-white/92 dark:bg-[#9b7bff]/22 text-[#3b5bdb] dark:text-[#f1f4ff] border border-white/90 dark:border-[#9b7bff]/55 shadow-[0_4px_12px_-4px_rgba(64,78,120,0.22)] dark:shadow-[0_0_14px_-4px_rgba(155,123,255,0.45)]'
+                : 'border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/40 dark:hover:bg-[#202d48]/70'
             }`}
           >
             {option.icon}

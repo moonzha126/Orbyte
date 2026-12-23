@@ -14,6 +14,7 @@ import {
 import { PageContainer } from './layout/PageContainer';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Badge } from './ui/Badge';
 import { Input, SearchInput, Select, Textarea } from './ui/Input';
 import { EmptyState } from './ui/EmptyState';
@@ -102,6 +103,7 @@ export function DocumentsModule({
   const [contextName, setContextName] = useState(organization.name);
   const [visibility, setVisibility] = useState<DocumentVisibility>('All Members');
   const [uploading, setUploading] = useState(false);
+  const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<DocumentItem | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -274,6 +276,7 @@ export function DocumentsModule({
       onDocumentsChange(documents.filter((d) => d.id !== docItem.id));
       if (previewDoc?.id === docItem.id) closePreview();
       setActionNotice(`Removed "${docItem.title}".`);
+      setConfirmDeleteDoc(null);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to delete document.');
     } finally {
@@ -530,7 +533,7 @@ export function DocumentsModule({
                             title="Delete file"
                             aria-label={`Delete ${docItem.title}`}
                             disabled={busy}
-                            onClick={() => void handleDelete(docItem)}
+                            onClick={() => setConfirmDeleteDoc(docItem)}
                             className="p-1.5 rounded-[6px] border border-[var(--border-default)] text-[var(--status-high-text)] hover:border-[var(--status-high-border)] hover:bg-[var(--status-high-bg)] cursor-pointer"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -589,7 +592,7 @@ export function DocumentsModule({
                         type="button"
                         aria-label={`Delete ${docItem.title}`}
                         disabled={busy}
-                        onClick={() => void handleDelete(docItem)}
+                        onClick={() => setConfirmDeleteDoc(docItem)}
                         className="p-1.5 rounded-[6px] text-[var(--status-high-text)] hover:bg-[var(--status-high-bg)] cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -615,9 +618,9 @@ export function DocumentsModule({
             type="button"
             aria-label="Close upload dialog"
             onClick={() => setUploadOpen(false)}
-            className="absolute inset-0 bg-[#191720]/65 backdrop-blur-xs cursor-pointer"
+            className="absolute inset-0 bg-[#191720]/65 dark:bg-[#0b1020]/78 backdrop-blur-xs cursor-pointer"
           />
-          <div className="relative z-10 w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-card)]">
+          <div className="relative z-10 w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] dark:bg-[#131b30]/96 text-[var(--text-primary)] shadow-[var(--shadow-card)]">
             <div className="retro-checker-bar h-2 w-full" aria-hidden="true" />
             <form onSubmit={(e) => void handleUploadSubmit(e)} className="p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">
@@ -768,9 +771,9 @@ export function DocumentsModule({
             type="button"
             aria-label="Close preview"
             onClick={closePreview}
-            className="absolute inset-0 bg-[#191720]/75 backdrop-blur-xs cursor-pointer"
+            className="absolute inset-0 bg-[#191720]/75 dark:bg-[#0b1020]/82 backdrop-blur-xs cursor-pointer"
           />
-          <div className="relative z-10 w-full max-w-4xl h-[82vh] flex flex-col overflow-hidden rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-card)]">
+          <div className="relative z-10 w-full max-w-4xl h-[82vh] flex flex-col overflow-hidden rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] dark:bg-[#131b30]/96 text-[var(--text-primary)] shadow-[var(--shadow-card)]">
             <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-3.5">
               <div className="min-w-0">
                 <h2 id="preview-doc-title" className="font-display font-bold truncate">
@@ -819,6 +822,26 @@ export function DocumentsModule({
           </div>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteDoc)}
+        title="Delete File?"
+        description={
+          confirmDeleteDoc
+            ? `"${confirmDeleteDoc.title}" (${confirmDeleteDoc.originalName}) will be permanently removed from shared Drive. This action cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete File"
+        tone="danger"
+        busy={Boolean(confirmDeleteDoc && busyDocId === confirmDeleteDoc.id)}
+        error={actionError}
+        onConfirm={() => {
+          if (confirmDeleteDoc) void handleDelete(confirmDeleteDoc);
+        }}
+        onCancel={() => {
+          if (!busyDocId) setConfirmDeleteDoc(null);
+        }}
+      />
     </PageContainer>
   );
 }
