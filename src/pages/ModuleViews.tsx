@@ -42,6 +42,7 @@ import {
 } from '../components/ui/Table';
 import { TaskDetailModal } from '../components/TaskDetailModal';
 import { DocumentsModule } from '../components/DocumentsModule';
+import { CalendarModule } from '../components/CalendarModule';
 import { LOGIN_ROLE_LABELS, useFirebase } from '../context/FirebaseContext';
 import { formatDayMonth, formatShortDate } from '../data/mockData';
 import {
@@ -1006,143 +1007,37 @@ export function CalendarView({
   events,
   tasks,
   organization,
+  currentUid,
   onOpenEvent,
+  onUpdateTask,
+  onDeleteTask,
 }: {
   events: CampusEvent[];
   tasks: TaskItem[];
   organization: Organization;
+  currentUid?: string;
   onOpenEvent: (eventId: string) => void;
+  onUpdateTask?: (
+    taskId: string,
+    updates: { status?: TaskStatus; priority?: TaskPriority },
+  ) => Promise<void>;
+  onDeleteTask?: (taskId: string) => Promise<void>;
 }) {
-  const [kindFilter, setKindFilter] = useState<'all' | 'event' | 'task'>('all');
-
-  const agenda = useMemo(() => {
-    const items: {
-      id: string;
-      date: string;
-      kind: 'event' | 'task';
-      title: string;
-      subtitle: string;
-      eventId?: string;
-      statusLabel: string;
-    }[] = [
-      ...events.map((evt) => ({
-        id: `cal-e-${evt.id}`,
-        date: evt.date,
-        kind: 'event' as const,
-        title: evt.name,
-        subtitle: `${evt.location} · Event Leader: ${evt.eventLeaderName}`,
-        eventId: evt.id,
-        statusLabel: 'Event',
-      })),
-      ...tasks.map((tsk) => ({
-        id: `cal-t-${tsk.id}`,
-        date: tsk.dueDate,
-        kind: 'task' as const,
-        title: tsk.title,
-        subtitle: `${tsk.contextName} · PIC: ${tsk.picName}`,
-        statusLabel: 'Task Deadline',
-      })),
-    ];
-
-    return items
-      .filter((item) => kindFilter === 'all' || item.kind === kindFilter)
-      .sort((a, b) => a.date.localeCompare(b.date));
-  }, [events, tasks, kindFilter]);
-
   return (
     <PageContainer
       meta={`${organization.name} · Derived Schedule`}
       title="Calendar"
-      description="Aggregates event dates and task deadlines directly from source entities without duplicating schedule records."
-      action={
-        <div
-          role="tablist"
-          aria-label="Filter schedule items"
-          className="inline-flex items-center rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] p-0.5"
-        >
-          {(['all', 'event', 'task'] as const).map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={kindFilter === key}
-              onClick={() => setKindFilter(key)}
-              className={`rounded-[6px] px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                kindFilter === key
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)]'
-                  : 'border border-transparent text-[var(--text-muted)]'
-              }`}
-            >
-              {key === 'all' ? 'All Items' : key === 'event' ? 'Events' : 'Task Deadlines'}
-            </button>
-          ))}
-        </div>
-      }
+      description="Monthly calendar, weekly timetable, and daily agenda showing color-coded events and task deadlines."
     >
-      <Card variant="default" padding="none">
-        {agenda.length > 0 ? (
-          <div className="divide-y divide-[var(--border-subtle)]">
-            {agenda.map((item) => {
-              const { day, month } = formatDayMonth(item.date);
-              return (
-                <div
-                  key={item.id}
-                  className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between hover:bg-[var(--bg-surface-muted)]/40 transition-colors"
-                >
-                  <div className="flex items-start gap-4 min-w-0">
-                    <div
-                      className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-[10px] border border-[var(--border-strong)] ${
-                        item.kind === 'event'
-                          ? 'bg-[#ffd447] text-[#25232b]'
-                          : 'bg-[var(--bg-surface-muted)] text-[var(--text-primary)]'
-                      }`}
-                    >
-                      <span className="font-mono text-[10px] font-bold leading-none">{month.toUpperCase()}</span>
-                      <span className="font-display text-lg font-bold leading-tight tabular-nums">{day}</span>
-                    </div>
-
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge
-                          tone={item.kind === 'event' ? 'yellow' : 'violet'}
-                          icon={
-                            item.kind === 'event' ? (
-                              <CalendarIcon className="h-3 w-3" />
-                            ) : (
-                              <CheckSquare className="h-3 w-3" />
-                            )
-                          }
-                        >
-                          {item.statusLabel}
-                        </Badge>
-                        <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                          {formatShortDate(item.date)}
-                        </span>
-                      </div>
-                      <div className="font-semibold text-[var(--text-primary)]">{item.title}</div>
-                      <p className="text-xs text-[var(--text-muted)]">{item.subtitle}</p>
-                    </div>
-                  </div>
-
-                  {item.eventId ? (
-                    <Button variant="outline" size="sm" onClick={() => onOpenEvent(item.eventId!)}>
-                      Open Event
-                    </Button>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="p-6">
-            <EmptyState
-              icon={<CalendarIcon className="h-5 w-5" />}
-              title="No schedule items yet"
-              description="Add events or tasks with due dates to populate your timeline."
-            />
-          </div>
-        )}
-      </Card>
+      <CalendarModule
+        events={events}
+        tasks={tasks}
+        organization={organization}
+        currentUid={currentUid}
+        onOpenEvent={onOpenEvent}
+        onUpdateTask={onUpdateTask}
+        onDeleteTask={onDeleteTask}
+      />
     </PageContainer>
   );
 }

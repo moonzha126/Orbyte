@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { FirebaseProvider, useFirebase } from './context/FirebaseContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { AuthGate } from './components/AuthGate';
+import { LandingPage } from './pages/LandingPage';
 import { OnboardingView } from './components/OnboardingView';
 import { DivisionsView } from './components/DivisionsModule';
 import { AppShell } from './components/layout/AppShell';
@@ -56,6 +56,14 @@ function OrbyteWorkspace() {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedDivisionId, setSelectedDivisionId] = useState<string | null>(null);
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
+  const [showLandingPreview, setShowLandingPreview] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('view') === 'landing' || window.location.hash === '#landing';
+    } catch {
+      return false;
+    }
+  });
 
   const loadMemberships = useCallback(async () => {
     if (!user) {
@@ -217,7 +225,19 @@ function OrbyteWorkspace() {
   }
 
   if (!user || !profile) {
-    return <AuthGate />;
+    return <LandingPage isAuthenticated={false} />;
+  }
+
+  if (showLandingPreview) {
+    return (
+      <LandingPage
+        isAuthenticated
+        onEnterWorkspace={() => {
+          setShowLandingPreview(false);
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        }}
+      />
+    );
   }
 
   if (!membershipsLoaded) {
@@ -257,6 +277,10 @@ function OrbyteWorkspace() {
       activeOrganization={bundle.organization}
       onSelectOrganization={handleSelectOrganization}
       onAddOrganization={() => setShowOnboardingModal(true)}
+      onOpenLanding={() => {
+        setShowLandingPreview(true);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }}
       profile={profile}
       subPageLabel={subPageLabel}
     >
@@ -335,7 +359,10 @@ function OrbyteWorkspace() {
           events={bundle.events}
           tasks={bundle.tasks}
           organization={bundle.organization}
+          currentUid={user.uid}
           onOpenEvent={handleOpenEvent}
+          onUpdateTask={handleUpdateTask}
+          onDeleteTask={handleDeleteTask}
         />
       ) : null}
 

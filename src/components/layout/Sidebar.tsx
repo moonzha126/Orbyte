@@ -9,6 +9,7 @@ import {
   Layers,
   LayoutDashboard,
   Megaphone,
+  Orbit,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -98,6 +99,7 @@ export interface SidebarProps {
   activeOrganization: Organization;
   onSelectOrganization: (orgId: string) => void;
   onAddOrganization: () => void;
+  onOpenLanding?: () => void;
   profile: UserProfile;
   collapsed: boolean;
   onToggleCollapse: () => void;
@@ -257,6 +259,7 @@ function SidebarContent({
   activeOrganization,
   onSelectOrganization,
   onAddOrganization,
+  onOpenLanding,
   profile,
   collapsed,
   onToggleCollapse,
@@ -269,6 +272,7 @@ function SidebarContent({
   activeOrganization: Organization;
   onSelectOrganization: (orgId: string) => void;
   onAddOrganization: () => void;
+  onOpenLanding?: () => void;
   profile: UserProfile;
   collapsed: boolean;
   onToggleCollapse?: () => void;
@@ -394,8 +398,24 @@ function SidebarContent({
         </div>
       </nav>
 
-      {/* Profile shortcut footer */}
-      <div className="shrink-0 border-t border-[var(--border-subtle)] p-3">
+      {/* Landing page shortcut & Profile footer */}
+      <div className="shrink-0 border-t border-[var(--border-subtle)] p-3 space-y-1.5">
+        {onOpenLanding ? (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenLanding();
+              onCloseMobile?.();
+            }}
+            title={collapsed ? 'Landing Page' : undefined}
+            className={`flex w-full items-center gap-3 rounded-[10px] border border-transparent px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer ${
+              collapsed ? 'justify-center px-2' : ''
+            }`}
+          >
+            <Orbit className="h-[16px] w-[16px] shrink-0 text-[var(--brand-primary)]" aria-hidden="true" />
+            {!collapsed ? <span className="truncate">Landing Page</span> : null}
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => {
@@ -453,6 +473,7 @@ export function Sidebar(props: SidebarProps) {
           activeOrganization={props.activeOrganization}
           onSelectOrganization={props.onSelectOrganization}
           onAddOrganization={props.onAddOrganization}
+          onOpenLanding={props.onOpenLanding}
           profile={props.profile}
           collapsed={props.collapsed}
           onToggleCollapse={props.onToggleCollapse}
@@ -476,6 +497,7 @@ export function Sidebar(props: SidebarProps) {
               activeOrganization={props.activeOrganization}
               onSelectOrganization={props.onSelectOrganization}
               onAddOrganization={props.onAddOrganization}
+              onOpenLanding={props.onOpenLanding}
               profile={props.profile}
               collapsed={false}
               showCloseButton

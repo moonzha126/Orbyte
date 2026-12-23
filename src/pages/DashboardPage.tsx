@@ -107,20 +107,20 @@ export function DashboardPage({
     <div className="mx-auto w-full max-w-[1280px] space-y-6 px-4 py-6 pb-28 md:px-6 md:py-8 md:pb-12">
       {/* 1. Primary Focal Anchor — Retro Violet Hero Card (1 of 2 strong colored cards max) */}
       <Card variant="hero" padding="none">
-        <div className="relative p-6 md:p-8">
+        <div className="relative p-6 sm:p-7 md:p-9">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute right-6 top-6 hidden h-20 w-20 text-[#ffd447]/30 retro-dot-field sm:block"
           />
           <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-            <div className="max-w-2xl space-y-2.5">
-              <p className="font-mono text-xs text-[var(--bg-hero-muted)]">
+            <div className="max-w-2xl space-y-3">
+              <p className="font-mono text-xs sm:text-[13px] text-[var(--bg-hero-muted)]">
                 {organization.type} · Period {organization.period}
               </p>
-              <h1 className="font-display text-3xl font-bold tracking-tight text-[var(--bg-hero-foreground)] md:text-4xl">
+              <h1 className="font-display text-4xl font-bold leading-[1.06] tracking-tight text-[var(--bg-hero-foreground)] sm:text-5xl lg:text-[3.35rem]">
                 {organization.name}
               </h1>
-              <p className="text-sm leading-relaxed text-[var(--bg-hero-muted)] md:text-base">
+              <p className="text-sm leading-relaxed text-[var(--bg-hero-muted)] sm:text-base md:text-[1.0625rem]">
                 {organization.description}
               </p>
             </div>
@@ -145,13 +145,76 @@ export function DashboardPage({
         <div className="retro-checker-bar h-2.5 w-full" aria-hidden="true" />
       </Card>
 
-      {/* 2. Key Metrics Strip (1 yellow accent card + 3 calm neutral cards) */}
-      <section aria-label="Organization overview metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* 2. Centered Announcements Banner directly under Organization Hero Card */}
+      <section aria-label="Organization announcements" className="mx-auto w-full max-w-4xl">
+        <Card variant="default" padding="md" className="space-y-3.5">
+          <div className="relative flex flex-col items-center gap-1 text-center sm:flex-row sm:justify-center">
+            <div className="inline-flex items-center gap-2">
+              <Megaphone className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" aria-hidden="true" />
+              <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                Announcements
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('announcements')}
+              className="font-mono text-xs font-medium text-[var(--brand-primary)] hover:underline cursor-pointer whitespace-nowrap sm:absolute sm:right-0"
+            >
+              All notices
+            </button>
+          </div>
+
+          {announcements.length > 0 ? (
+            <div
+              className={`grid grid-cols-1 gap-3 ${
+                announcements.length > 1 ? 'md:grid-cols-2' : 'mx-auto max-w-2xl text-center'
+              }`}
+            >
+              {announcements.map((item) => (
+                <article
+                  key={item.id}
+                  className={`rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 p-3.5 space-y-1.5 ${
+                    announcements.length === 1 ? 'flex flex-col items-center' : ''
+                  }`}
+                >
+                  <div
+                    className={`flex flex-wrap items-center gap-2 ${
+                      announcements.length === 1 ? 'justify-center' : ''
+                    }`}
+                  >
+                    {item.pinned ? (
+                      <Badge tone="pink" icon={<Megaphone className="h-3 w-3" />}>
+                        Pinned
+                      </Badge>
+                    ) : null}
+                    <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                      {formatShortDate(item.publishedAt)} · {item.audience}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-semibold leading-snug text-[var(--text-primary)]">
+                    {item.title}
+                  </h3>
+                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {item.summary}
+                  </p>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="text-center text-xs text-[var(--text-muted)]">
+              No announcements posted yet.
+            </p>
+          )}
+        </Card>
+      </section>
+
+      {/* 3. Key Metrics Strip (mobile: Next Event full, Open Tasks & Programs side-by-side, Members full; desktop: 4 columns) */}
+      <section aria-label="Organization overview metrics" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {/* Highlight card 2 of 2: Upcoming Event */}
         <Card
           variant="yellow"
           padding="sm"
-          className={`flex flex-col justify-between gap-3 ${nextEvent ? 'cursor-pointer transition-transform duration-150 hover:-translate-y-0.5' : ''}`}
+          className={`col-span-2 lg:col-span-1 flex min-w-0 flex-col justify-between gap-3 p-4 ${nextEvent ? 'cursor-pointer transition-transform duration-150 hover:-translate-y-0.5' : ''}`}
           onClick={nextEvent ? () => onOpenEvent(nextEvent.id) : undefined}
           tabIndex={nextEvent ? 0 : undefined}
           role={nextEvent ? 'button' : undefined}
@@ -170,11 +233,11 @@ export function DashboardPage({
             <span className="font-mono text-[11px] font-bold text-[#25232b]/80">
               Next Event
             </span>
-            <Calendar className="h-4 w-4 text-[#25232b]" aria-hidden="true" />
+            <Calendar className="h-4 w-4 shrink-0 text-[#25232b]" aria-hidden="true" />
           </div>
           {nextEvent && nextEventDate ? (
             <div className="space-y-1">
-              <div className="font-display text-xl font-bold leading-tight text-[#25232b]">
+              <div className="font-display text-xl font-bold leading-tight text-[#25232b] break-words">
                 {nextEvent.name}
               </div>
               <p className="font-mono text-xs tabular-nums text-[#25232b]/85">
@@ -186,49 +249,49 @@ export function DashboardPage({
           )}
         </Card>
 
-        <Card variant="default" padding="sm" className="flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[11px] font-bold text-[var(--text-muted)]">
+        <Card variant="default" padding="none" className="col-span-1 flex min-w-0 flex-col justify-between gap-2.5 p-3.5 sm:gap-3 sm:p-4">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="font-mono text-[11px] font-bold text-[var(--text-muted)] truncate">
               Open Tasks
             </span>
-            <CheckSquare className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+            <CheckSquare className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
           </div>
           <div className="space-y-1">
-            <div className="font-display text-3xl font-bold tabular-nums text-[var(--text-primary)]">
+            <div className="font-display text-2xl sm:text-3xl font-bold leading-none tabular-nums text-[var(--text-primary)]">
               {openTasks}
             </div>
-            <p className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+            <p className="font-mono text-[11px] sm:text-xs leading-snug tabular-nums text-[var(--text-muted)] break-words">
               {completedTasks} completed · {myOpenTasks} assigned to you
             </p>
           </div>
         </Card>
 
-        <Card variant="default" padding="sm" className="flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[11px] font-bold text-[var(--text-muted)]">
+        <Card variant="default" padding="none" className="col-span-1 flex min-w-0 flex-col justify-between gap-2.5 p-3.5 sm:gap-3 sm:p-4">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="font-mono text-[11px] font-bold text-[var(--text-muted)] truncate">
               Programs
             </span>
-            <FolderKanban className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+            <FolderKanban className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
           </div>
           <div className="space-y-1">
-            <div className="font-display text-3xl font-bold tabular-nums text-[var(--text-primary)]">
+            <div className="font-display text-2xl sm:text-3xl font-bold leading-none tabular-nums text-[var(--text-primary)]">
               {programs.length}
             </div>
-            <p className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+            <p className="font-mono text-[11px] sm:text-xs leading-snug tabular-nums text-[var(--text-muted)] break-words">
               {activePrograms} active · {events.length} org events
             </p>
           </div>
         </Card>
 
-        <Card variant="default" padding="sm" className="flex flex-col justify-between gap-3">
+        <Card variant="default" padding="sm" className="col-span-2 lg:col-span-1 flex min-w-0 flex-col justify-between gap-3 p-4">
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-[11px] font-bold text-[var(--text-muted)]">
               Members
             </span>
-            <Users className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+            <Users className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
           </div>
           <div className="space-y-1">
-            <div className="font-display text-3xl font-bold tabular-nums text-[var(--text-primary)]">
+            <div className="font-display text-3xl font-bold leading-none tabular-nums text-[var(--text-primary)]">
               {organization.memberCount}
             </div>
             <p className="font-mono text-xs text-[var(--text-muted)]">
@@ -353,7 +416,7 @@ export function DashboardPage({
           )}
         </Card>
 
-        {/* Right: Upcoming Events, Division Progress, Announcements */}
+        {/* Right: Upcoming Events & Division Progress */}
         <div className="space-y-6 lg:col-span-4">
           {/* Upcoming Events */}
           <Card variant="default" padding="md" className="space-y-4">
@@ -437,45 +500,6 @@ export function DashboardPage({
                   />
                 );
               })}
-            </div>
-          </Card>
-
-          {/* Announcements */}
-          <Card variant="default" padding="md" className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
-                Announcements
-              </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate('announcements')}
-                className="font-mono text-xs font-medium text-[var(--brand-primary)] hover:underline cursor-pointer whitespace-nowrap"
-              >
-                All notices
-              </button>
-            </div>
-
-            <div className="space-y-4 divide-y divide-[var(--border-subtle)]">
-              {announcements.map((item, idx) => (
-                <article key={item.id} className={idx > 0 ? 'pt-3.5 space-y-1.5' : 'space-y-1.5'}>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {item.pinned ? (
-                      <Badge tone="pink" icon={<Megaphone className="h-3 w-3" />}>
-                        Pinned
-                      </Badge>
-                    ) : null}
-                    <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
-                      {formatShortDate(item.publishedAt)} · {item.audience}
-                    </span>
-                  </div>
-                  <h3 className="text-sm font-semibold leading-snug text-[var(--text-primary)]">
-                    {item.title}
-                  </h3>
-                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                    {item.summary}
-                  </p>
-                </article>
-              ))}
             </div>
           </Card>
         </div>
