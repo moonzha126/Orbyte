@@ -1115,15 +1115,23 @@ export function DivisionsView({
               return (
                 <Card
                   key={div.id}
-                  variant="default"
+                  variant={
+                    div.accentTone === 'mint'
+                      ? 'mint'
+                      : div.accentTone === 'pink'
+                      ? 'pink'
+                      : div.accentTone === 'yellow'
+                      ? 'blue'
+                      : 'violet'
+                  }
                   padding="none"
                   className="overflow-hidden flex flex-col justify-between"
                 >
                   <div>
-                    <div className={`h-2 w-full ${meta.bar}`} aria-hidden="true" />
-                    <div className="p-5 space-y-3">
+                    <div className={`h-1.5 w-full ${meta.bar}`} aria-hidden="true" />
+                    <div className="p-5 sm:p-6 space-y-3">
                       <div className="flex items-start justify-between gap-2">
-                        <h2 className="font-display text-lg font-bold leading-snug text-[var(--text-primary)]">
+                        <h2 className="font-display text-xl sm:text-[22px] font-bold leading-snug tracking-[-0.02em] text-[var(--text-primary)]">
                           {div.name}
                         </h2>
                         {div.isCurrentUserMember ? (
@@ -1141,7 +1149,7 @@ export function DivisionsView({
                         )}
                       </div>
 
-                      <p className="text-xs leading-relaxed text-[var(--text-secondary)] line-clamp-2 min-h-[36px]">
+                      <p className="text-sm leading-relaxed text-[var(--text-secondary)] line-clamp-2 min-h-[42px]">
                         {div.description ||
                           'Private division workspace guarded by a verification code.'}
                       </p>

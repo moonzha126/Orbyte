@@ -558,18 +558,18 @@ export function CalendarModule({
         <Card variant="yellow" padding="md" className="space-y-2.5">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h3 className="font-display text-base font-bold text-[#25232b]">
+              <h3 className="font-display text-lg sm:text-xl font-bold tracking-[-0.02em] text-[#25232b]">
                 Hello, {firstName}!
               </h3>
-              <p className="font-mono text-[11px] text-[#25232b]/80">
+              <p className="font-mono text-xs text-[#25232b]/80">
                 {selectedWeekdayLabel}
               </p>
             </div>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border-2 border-[#25232b] bg-[#fffdf8] text-[#25232b]">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#25232b]/20 bg-[#fffdf8]/90 text-[#25232b]">
               <Sparkles className="h-4 w-4" />
             </div>
           </div>
-          <p className="text-xs leading-relaxed text-[#25232b]/90">
+          <p className="text-sm leading-relaxed text-[#25232b]/90">
             <strong>{weekCount}</strong> item{weekCount === 1 ? '' : 's'} this week and{' '}
             <strong>{monthCount}</strong> in {currentMonth.toLocaleDateString('en-US', { month: 'long' })}.
           </p>
@@ -577,7 +577,7 @@ export function CalendarModule({
             <button
               type="button"
               onClick={() => handleSelectDate(nextScheduledDate)}
-              className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#25232b] bg-[#fffdf8] px-2.5 py-1.5 font-mono text-[11px] font-bold text-[#25232b] hover:bg-[#f8f4e8] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#25232b]/20 bg-[#fffdf8]/95 px-3 py-1.5 font-mono text-xs font-semibold text-[#25232b] hover:bg-[#fffdf8] cursor-pointer"
             >
               <CalendarIcon className="h-3.5 w-3.5" />
               Jump to{' '}
@@ -590,11 +590,11 @@ export function CalendarModule({
         </Card>
 
         {/* Color Legend */}
-        <Card variant="default" padding="md" className="space-y-2.5">
-          <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+        <Card variant="violet" padding="md" className="space-y-3">
+          <div className="font-display text-sm font-bold text-[var(--text-primary)]">
             Color Guide
           </div>
-          <div className="grid grid-cols-2 gap-2 text-[11px] text-[var(--text-secondary)]">
+          <div className="grid grid-cols-2 gap-2.5 text-xs text-[var(--text-secondary)]">
             <div className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 rounded-full bg-[#ed719b] shrink-0" />
               <span className="truncate">High / Live</span>
@@ -1035,11 +1035,11 @@ export function CalendarModule({
         {viewMode !== 'day' ? (
           <Card variant="default" padding="md" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
+              <div className="space-y-1">
+                <h3 className="font-display text-lg sm:text-xl font-bold tracking-[-0.02em] text-[var(--text-primary)]">
                   Schedule for {formatShortDate(selectedKey)}
                 </h3>
-                <p className="text-xs text-[var(--text-muted)]">
+                <p className="text-sm text-[var(--text-secondary)]">
                   {selectedDayEntries.length === 0
                     ? 'No events or tasks due on this date.'
                     : `${selectedDayEntries.length} scheduled item${selectedDayEntries.length === 1 ? '' : 's'} — click any item for details.`}

@@ -549,24 +549,24 @@ export function DocumentsModule({
               const canDelete = canManageAll || docItem.uploadedByUid === user?.uid;
               const busy = busyDocId === docItem.id;
               return (
-                <Card key={docItem.id} variant="muted" padding="sm" className="flex flex-col justify-between gap-4">
-                  <div className="space-y-2">
+                <Card key={docItem.id} variant="default" padding="sm" className="flex flex-col justify-between gap-4">
+                  <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex h-8 px-2.5 items-center justify-center rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-surface)] font-mono text-[10px] font-bold">
+                      <span className="inline-flex h-8 px-2.5 items-center justify-center rounded-[8px] border border-[var(--bento-blue-border)] bg-[image:var(--bento-blue-bg)] font-mono text-[11px] font-bold text-[var(--text-primary)]">
                         {docItem.fileType}
                       </span>
-                      <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                      <span className="font-mono text-xs text-[var(--text-muted)] tabular-nums">
                         {docItem.fileSize}
                       </span>
                     </div>
-                    <div className="space-y-0.5">
-                      <h3 className="font-semibold text-sm text-[var(--text-primary)] line-clamp-2">
+                    <div className="space-y-1">
+                      <h3 className="font-display font-bold text-[15px] sm:text-base leading-snug text-[var(--text-primary)] line-clamp-2">
                         {docItem.title}
                       </h3>
-                      <p className="font-mono text-[11px] text-[var(--text-muted)] truncate">
+                      <p className="font-mono text-xs text-[var(--text-muted)] truncate">
                         {docItem.folder} · {docItem.category}
                       </p>
-                      <p className="text-xs text-[var(--text-secondary)] truncate">
+                      <p className="text-[13px] text-[var(--text-secondary)] truncate">
                         By {docItem.uploadedBy} · {formatShortDate(docItem.updatedAt)}
                       </p>
                     </div>

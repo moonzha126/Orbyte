@@ -567,7 +567,7 @@ export function ProgramsView({
           return (
             <Card
               key={program.id}
-              variant={idx === 0 ? 'strong' : 'default'}
+              variant={idx % 3 === 0 ? 'violet' : idx % 3 === 1 ? 'mint' : 'blue'}
               padding="md"
               className="flex flex-col justify-between gap-5"
             >
@@ -575,7 +575,7 @@ export function ProgramsView({
                 <div className="flex items-center justify-between gap-2">
                   <ProgramStatusBadge status={program.status} />
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                    <span className="font-mono text-xs text-[var(--text-muted)] tabular-nums">
                       {program.period}
                     </span>
                     {canDelete ? (
@@ -591,10 +591,10 @@ export function ProgramsView({
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                  <h2 className="font-display text-xl sm:text-[22px] font-bold leading-tight tracking-[-0.02em] text-[var(--text-primary)]">
                     {program.name}
                   </h2>
-                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
                     {program.description}
                   </p>
                 </div>
@@ -805,19 +805,19 @@ export function EventsView({
           </Card>
 
           <Card variant="default" padding="sm" className="space-y-1.5">
-            <div className="font-mono text-[11px] text-[var(--text-muted)]">Date &amp; Venue</div>
-            <div className="font-display text-lg font-bold tabular-nums text-[var(--text-primary)]">
+            <div className="font-display text-xs sm:text-[13px] font-semibold text-[var(--text-muted)]">Date &amp; Venue</div>
+            <div className="font-display text-xl font-bold tabular-nums text-[var(--text-primary)]">
               {formatShortDate(activeEvent.date)}
             </div>
-            <p className="text-xs text-[var(--text-secondary)]">{activeEvent.location}</p>
+            <p className="text-sm text-[var(--text-secondary)]">{activeEvent.location}</p>
           </Card>
 
-          <Card variant="default" padding="sm" className="space-y-1.5">
-            <div className="font-mono text-[11px] text-[var(--text-muted)]">Leader &amp; Program</div>
-            <div className="font-display text-lg font-bold text-[var(--text-primary)]">
+          <Card variant="blue" padding="sm" className="space-y-1.5">
+            <div className="font-display text-xs sm:text-[13px] font-semibold text-[var(--text-secondary)]">Leader &amp; Program</div>
+            <div className="font-display text-xl font-bold text-[var(--text-primary)]">
               {activeEvent.eventLeaderName}
             </div>
-            <p className="text-xs text-[var(--text-secondary)]">
+            <p className="text-sm text-[var(--text-secondary)]">
               {activeEvent.programName ? `Program: ${activeEvent.programName}` : 'Standalone event'}
             </p>
           </Card>
@@ -825,9 +825,9 @@ export function EventsView({
 
         <Card variant="default" padding="none">
           <div className="border-b border-[var(--border-subtle)] p-5 flex items-center justify-between">
-            <div>
-              <h2 className="font-display text-lg font-bold">Committee Members</h2>
-              <p className="text-xs text-[var(--text-muted)]">
+            <div className="space-y-1">
+              <h2 className="font-display text-xl sm:text-[22px] font-bold tracking-[-0.02em]">Committee Members</h2>
+              <p className="text-sm text-[var(--text-secondary)]">
                 Synced directly from your organization directory.
               </p>
             </div>
@@ -892,14 +892,16 @@ export function EventsView({
           return (
             <Card
               key={evt.id}
-              variant={idx === 0 ? 'strong' : 'default'}
+              variant={idx === 0 ? 'yellow' : idx % 2 === 1 ? 'violet' : 'blue'}
               padding="md"
               className="flex flex-col justify-between gap-5"
             >
               <div className="flex items-start gap-4">
                 <div
-                  className={`flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-[12px] border-2 border-[#25232b] ${
-                    idx === 0 ? 'bg-[#ffd447] text-[#25232b]' : 'bg-[var(--bg-surface-muted)] text-[var(--text-primary)] dark:border-[var(--border-strong)]'
+                  className={`flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-[14px] border ${
+                    idx === 0
+                      ? 'border-[#25232b]/25 bg-[#fffdf8]/85 text-[#25232b]'
+                      : 'border-[var(--border-default)] bg-[var(--bg-surface)]/80 text-[var(--text-primary)]'
                   }`}
                 >
                   <span className="font-mono text-[10px] font-bold leading-none">{month.toUpperCase()}</span>
@@ -908,12 +910,12 @@ export function EventsView({
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <EventStatusBadge status={evt.status} />
-                    <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                    <span className={`font-mono text-xs ${idx === 0 ? 'text-[#25232b]/75' : 'text-[var(--text-muted)]'}`}>
                       {evt.programName ?? 'Standalone event'}
                     </span>
                   </div>
-                  <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">{evt.name}</h2>
-                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{evt.description}</p>
+                  <h2 className={`font-display text-xl sm:text-2xl font-bold tracking-[-0.02em] ${idx === 0 ? 'text-[#25232b]' : 'text-[var(--text-primary)]'}`}>{evt.name}</h2>
+                  <p className={`text-sm leading-relaxed ${idx === 0 ? 'text-[#25232b]/85' : 'text-[var(--text-secondary)]'}`}>{evt.description}</p>
                 </div>
               </div>
 
@@ -1131,13 +1133,13 @@ export function AnnouncementsView({
         {announcements.map((item) => {
           const canDelete = canManage || item.authorUid === user?.uid;
           return (
-            <Card key={item.id} variant={item.pinned ? 'strong' : 'default'} padding="md" className="space-y-2.5">
+            <Card key={item.id} variant={item.pinned ? 'pink' : 'default'} padding="md" className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   {item.pinned ? (
                     <Badge tone="pink" icon={<Megaphone className="h-3 w-3" />}>Pinned</Badge>
                   ) : null}
-                  <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                  <span className="font-mono text-xs text-[var(--text-muted)] tabular-nums">
                     {formatShortDate(item.publishedAt)} · {item.authorName} ({item.authorRole}) · {item.audience}
                   </span>
                 </div>
@@ -1152,8 +1154,8 @@ export function AnnouncementsView({
                   </button>
                 ) : null}
               </div>
-              <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">{item.title}</h2>
-              <p className="max-w-3xl text-sm leading-relaxed text-[var(--text-secondary)]">{item.summary}</p>
+              <h2 className="font-display text-xl sm:text-[22px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">{item.title}</h2>
+              <p className="max-w-3xl text-sm sm:text-[15px] leading-relaxed text-[var(--text-secondary)]">{item.summary}</p>
             </Card>
           );
         })}
@@ -1618,10 +1620,10 @@ export function ProfileView({
           </form>
         </Card>
 
-        <Card variant="default" padding="md" className="space-y-4">
-          <div className="space-y-1">
-            <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">Appearance</h2>
-            <p className="text-xs text-[var(--text-secondary)]">
+        <Card variant="violet" padding="md" className="space-y-4">
+          <div className="space-y-1.5">
+            <h2 className="font-display text-xl sm:text-[22px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">Appearance</h2>
+            <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
               Switch between Warm Ivory light mode and Ink dark mode, or follow your device setting.
             </p>
           </div>

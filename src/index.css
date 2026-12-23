@@ -42,24 +42,24 @@
 }
 
 :root {
-  /* Light Theme — Warm Ivory & Ink */
-  --bg-canvas: #fff6e9;
-  --bg-subtle: #fff0d9;
-  --bg-surface: #fffdf8;
-  --bg-surface-muted: #f5e9d7;
-  --bg-sidebar: #fff0d9;
-  --bg-hero: #523b82;
+  /* Light Theme — Warm Ivory & Soft Prismatic Bento Surfaces */
+  --bg-canvas: #f4f1ea;
+  --bg-subtle: #ede8df;
+  --bg-surface: #fffdfa;
+  --bg-surface-muted: #f0ebe2;
+  --bg-sidebar: #f7f3ec;
+  --bg-hero: #181031;
   --bg-hero-foreground: #fffdf8;
   --bg-hero-muted: #e3d9f5;
 
-  --text-primary: #25232b;
-  --text-secondary: #4e4756;
-  --text-muted: #675e70;
+  --text-primary: #211d29;
+  --text-secondary: #4a4356;
+  --text-muted: #665e73;
   --text-inverse: #fffdf8;
 
-  --border-subtle: #dfd0bc;
-  --border-default: #cbb9a2;
-  --border-strong: #25232b;
+  --border-subtle: rgba(37, 35, 43, 0.08);
+  --border-default: rgba(37, 35, 43, 0.12);
+  --border-strong: rgba(37, 35, 43, 0.24);
 
   --brand-primary: #523b82;
   --brand-primary-hover: #422f6b;
@@ -70,9 +70,22 @@
   --brand-accent-lilac: #e5dcf3;
   --brand-accent-sage: #ddf1dc;
 
-  --shadow-card: 3px 3px 0px 0px #25232b;
-  --shadow-card-sm: 2px 2px 0px 0px #25232b;
-  --shadow-button: 2px 2px 0px 0px #25232b;
+  --shadow-card: 0 1px 2px rgba(24, 16, 49, 0.04), 0 12px 32px -18px rgba(82, 59, 130, 0.14);
+  --shadow-card-sm: 0 1px 2px rgba(24, 16, 49, 0.04), 0 6px 16px -10px rgba(82, 59, 130, 0.10);
+  --shadow-button: 0 2px 8px -2px rgba(37, 35, 43, 0.16);
+
+  /* Finance Bento Harmonious Card Tints (Light) */
+  --bento-violet-bg: linear-gradient(155deg, #f6f2ff 0%, #e9e1ff 100%);
+  --bento-violet-border: rgba(109, 40, 217, 0.16);
+  --bento-blue-bg: linear-gradient(155deg, #eef6ff 0%, #dcebff 100%);
+  --bento-blue-border: rgba(59, 130, 246, 0.19);
+  --bento-mint-bg: linear-gradient(155deg, #e8faf6 0%, #d2f3eb 100%);
+  --bento-mint-border: rgba(45, 155, 136, 0.22);
+  --bento-pink-bg: linear-gradient(155deg, #fff2fa 0%, #fae2f5 100%);
+  --bento-pink-border: rgba(192, 82, 168, 0.18);
+  --bento-yellow-bg: linear-gradient(145deg, #fff5c8 0%, #fde68a 100%);
+  --bento-yellow-border: rgba(196, 148, 22, 0.30);
+  --bento-hero-border: rgba(167, 139, 250, 0.30);
 
   /* Semantic Status Colors (always paired with icon + text label) */
   --status-todo-bg: #f3e8d8;
@@ -99,37 +112,50 @@
 }
 
 .dark {
-  /* Dark Theme — Ink & Charcoal with Deliberate Warm Contrast */
-  --bg-canvas: #191720;
-  --bg-subtle: #201d28;
-  --bg-surface: #25232b;
-  --bg-surface-muted: #2f2c38;
-  --bg-sidebar: #1f1c26;
-  --bg-hero: #3c2b62;
+  /* Dark Theme — Deep Cosmic Ink & Luminous Prism Bento Surfaces */
+  --bg-canvas: #0f0c18;
+  --bg-subtle: #151122;
+  --bg-surface: #1a1527;
+  --bg-surface-muted: #221c33;
+  --bg-sidebar: #130f1e;
+  --bg-hero: #181031;
   --bg-hero-foreground: #fff6e9;
   --bg-hero-muted: #d6c8ed;
 
-  --text-primary: #fff2e0;
-  --text-secondary: #ded3c6;
-  --text-muted: #b7abbf;
-  --text-inverse: #191720;
+  --text-primary: #f6f2ff;
+  --text-secondary: #d8d0e8;
+  --text-muted: #a89ec0;
+  --text-inverse: #141020;
 
-  --border-subtle: #383343;
-  --border-default: #4c465a;
-  --border-strong: #b9a7db;
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-default: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(185, 167, 219, 0.34);
 
   --brand-primary: #b9a7db;
   --brand-primary-hover: #cabbe6;
-  --brand-primary-text: #191720;
+  --brand-primary-text: #141020;
   --brand-accent-pink: #ff6b9a;
   --brand-accent-yellow: #ffd447;
   --brand-accent-mint: #55b9a8;
   --brand-accent-lilac: #372d4d;
   --brand-accent-sage: #213731;
 
-  --shadow-card: 3px 3px 0px 0px #0d0c11;
-  --shadow-card-sm: 2px 2px 0px 0px #0d0c11;
-  --shadow-button: 2px 2px 0px 0px #0d0c11;
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.35), 0 18px 42px -20px rgba(0, 0, 0, 0.72);
+  --shadow-card-sm: 0 2px 4px rgba(0, 0, 0, 0.28), 0 10px 24px -14px rgba(0, 0, 0, 0.55);
+  --shadow-button: 0 2px 10px -2px rgba(0, 0, 0, 0.45);
+
+  /* Finance Bento Harmonious Card Tints (Dark — Prism Orbit Palette) */
+  --bento-violet-bg: linear-gradient(155deg, rgba(167, 139, 250, 0.20) 0%, rgba(76, 29, 149, 0.26) 100%);
+  --bento-violet-border: rgba(167, 139, 250, 0.28);
+  --bento-blue-bg: linear-gradient(155deg, rgba(96, 165, 250, 0.19) 0%, rgba(30, 58, 138, 0.26) 100%);
+  --bento-blue-border: rgba(96, 165, 250, 0.28);
+  --bento-mint-bg: linear-gradient(155deg, rgba(85, 185, 168, 0.20) 0%, rgba(19, 78, 74, 0.28) 100%);
+  --bento-mint-border: rgba(94, 234, 212, 0.26);
+  --bento-pink-bg: linear-gradient(155deg, rgba(240, 171, 252, 0.17) 0%, rgba(112, 26, 117, 0.24) 100%);
+  --bento-pink-border: rgba(240, 171, 252, 0.26);
+  --bento-yellow-bg: linear-gradient(145deg, #fff0c2 0%, #fcd86f 100%);
+  --bento-yellow-border: rgba(253, 230, 138, 0.50);
+  --bento-hero-border: rgba(167, 139, 250, 0.34);
 
   --status-todo-bg: #322f3c;
   --status-todo-text: #e8dfd3;

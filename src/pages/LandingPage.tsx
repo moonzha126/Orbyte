@@ -603,13 +603,13 @@ export function LandingPage({
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             {/* Bento 1 (7 cols): Code-Gated Divisions */}
-            <article className="lg:col-span-7 flex flex-col justify-between gap-8 rounded-[20px] border border-white/[0.08] bg-[#0d0a1c] p-6 sm:p-8 overflow-hidden">
-              <div className="space-y-2.5 max-w-lg">
-                <p className="text-xs font-medium text-[#c4b5fd]">Private Divisions</p>
-                <h3 className="font-display text-2xl font-semibold text-white">
+            <article className="lg:col-span-7 flex flex-col justify-between gap-8 rounded-[22px] border border-[#a78bfa]/26 bg-gradient-to-br from-[#231942]/80 via-[#120d26]/92 to-[#0b0818] p-6 sm:p-8 overflow-hidden">
+              <div className="space-y-3 max-w-lg">
+                <p className="text-xs sm:text-[13px] font-medium text-[#c4b5fd]">Private Divisions</p>
+                <h3 className="font-display text-2xl sm:text-[28px] font-semibold leading-tight tracking-[-0.02em] text-white">
                   Keep every team space gated by a real verification code.
                 </h3>
-                <p className="text-sm leading-relaxed text-[#b4add1]">
+                <p className="text-sm sm:text-[15px] leading-relaxed text-[#c6bfdf]">
                   Owners create custom divisions with private access codes. Only verified division members can read team notes, check rosters, and collaborate inside.
                 </p>
               </div>
@@ -644,13 +644,13 @@ export function LandingPage({
             </article>
 
             {/* Bento 2 (5 cols): Color-Coded Monthly Calendar */}
-            <article className="lg:col-span-5 flex flex-col justify-between gap-8 rounded-[20px] border border-white/[0.08] bg-[#0d0a1c] p-6 sm:p-8">
-              <div className="space-y-2.5">
-                <p className="text-xs font-medium text-[#ff8fab]">Schedule Cadence</p>
-                <h3 className="font-display text-2xl font-semibold text-white">
+            <article className="lg:col-span-5 flex flex-col justify-between gap-8 rounded-[22px] border border-[#f0abfc]/24 bg-gradient-to-br from-[#2d163c]/72 via-[#160d24]/92 to-[#0b0818] p-6 sm:p-8">
+              <div className="space-y-3">
+                <p className="text-xs sm:text-[13px] font-medium text-[#f5d0fe]">Schedule Cadence</p>
+                <h3 className="font-display text-2xl sm:text-[26px] font-semibold leading-tight tracking-[-0.02em] text-white">
                   Monthly events and task deadlines at a glance.
                 </h3>
-                <p className="text-sm leading-relaxed text-[#b4add1]">
+                <p className="text-sm sm:text-[15px] leading-relaxed text-[#c6bfdf]">
                   Switch seamlessly between Day, Week, and Month views with colored schedule spans filtered by division or priority.
                 </p>
               </div>
@@ -678,13 +678,13 @@ export function LandingPage({
             </article>
 
             {/* Bento 3 (5 cols): Shared File Drive */}
-            <article className="lg:col-span-5 flex flex-col justify-between gap-8 rounded-[20px] border border-white/[0.08] bg-[#0d0a1c] p-6 sm:p-8">
-              <div className="space-y-2.5">
-                <p className="text-xs font-medium text-[#5eead4]">Integrated Drive</p>
-                <h3 className="font-display text-2xl font-semibold text-white">
+            <article className="lg:col-span-5 flex flex-col justify-between gap-8 rounded-[22px] border border-[#5eead4]/24 bg-gradient-to-br from-[#103033]/72 via-[#0c1a24]/92 to-[#0b0818] p-6 sm:p-8">
+              <div className="space-y-3">
+                <p className="text-xs sm:text-[13px] font-medium text-[#99f6e4]">Integrated Drive</p>
+                <h3 className="font-display text-2xl sm:text-[26px] font-semibold leading-tight tracking-[-0.02em] text-white">
                   Replace scattered cloud links with one archive.
                 </h3>
-                <p className="text-sm leading-relaxed text-[#b4add1]">
+                <p className="text-sm sm:text-[15px] leading-relaxed text-[#c1d9d7]">
                   Upload proposals, posters, decks, and spreadsheets tied directly to your organization programs and events.
                 </p>
               </div>
@@ -703,13 +703,13 @@ export function LandingPage({
             </article>
 
             {/* Bento 4 (7 cols): Single-PIC Accountability & Multi-Role */}
-            <article className="lg:col-span-7 flex flex-col justify-between gap-8 rounded-[20px] border border-white/[0.08] bg-[#0d0a1c] p-6 sm:p-8">
-              <div className="space-y-2.5 max-w-lg">
-                <p className="text-xs font-medium text-[#fb923c]">Role Alignment</p>
-                <h3 className="font-display text-2xl font-semibold text-white">
+            <article className="lg:col-span-7 flex flex-col justify-between gap-8 rounded-[22px] border border-[#60a5fa]/24 bg-gradient-to-br from-[#132245]/76 via-[#10132a]/92 to-[#0b0818] p-6 sm:p-8">
+              <div className="space-y-3 max-w-lg">
+                <p className="text-xs sm:text-[13px] font-medium text-[#93c5fd]">Role Alignment</p>
+                <h3 className="font-display text-2xl sm:text-[28px] font-semibold leading-tight tracking-[-0.02em] text-white">
                   Clear ownership from Org Owner to every Member.
                 </h3>
-                <p className="text-sm leading-relaxed text-[#b4add1]">
+                <p className="text-sm sm:text-[15px] leading-relaxed text-[#c4cce4]">
                   Select your onboarding role when signing in. Every task enforces one primary person in charge so handoffs never drift between committees.
                 </p>
               </div>
