@@ -260,6 +260,24 @@
       },
       "required": ["id", "organizationId", "name", "description", "date", "location", "status", "eventLeaderName", "eventLeaderUid", "committeeCount", "createdBy", "createdAt", "updatedAt"]
     },
+    "EventCommitteeMember": {
+      "title": "EventCommitteeMember",
+      "description": "Self-registered or assigned committee member inside an event division.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "divisionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "divisionName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "eventRole": { "type": "string", "enum": ["Event Leader", "Event Division Coordinator", "Committee Member"] },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "organizationId", "eventId", "divisionId", "divisionName", "fullName", "initials", "eventRole", "joinedAt", "updatedAt"]
+    },
     "TaskItem": {
       "title": "TaskItem",
       "description": "Operational task with single primary PIC.",
@@ -387,6 +405,10 @@
     "/organizations/{orgId}/events/{eventId}": {
       "schema": { "$ref": "#/entities/CampusEvent" },
       "description": "Organization events (standalone or linked to a program)."
+    },
+    "/organizations/{orgId}/events/{eventId}/committee/{memberUid}": {
+      "schema": { "$ref": "#/entities/EventCommitteeMember" },
+      "description": "Verified event committee members registered into specific event divisions."
     },
     "/organizations/{orgId}/tasks/{taskId}": {
       "schema": { "$ref": "#/entities/TaskItem" },

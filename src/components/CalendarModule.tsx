@@ -207,7 +207,7 @@ export interface CalendarModuleProps {
   onOpenEvent: (eventId: string) => void;
   onUpdateTask?: (
     taskId: string,
-    updates: { status?: TaskStatus; priority?: TaskPriority },
+    updates: { status?: TaskStatus; priority?: TaskPriority; description?: string; dueDate?: string },
   ) => Promise<void>;
   onDeleteTask?: (taskId: string) => Promise<void>;
 }

@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ArrowRight,
+  ArrowUpRight,
   Calendar,
   CalendarDays,
   CheckSquare,
@@ -8,13 +10,20 @@ import {
   Layers,
   Megaphone,
   Search,
+  Sparkles,
   Upload,
   Users,
 } from 'lucide-react';
 import { Card } from '../components/ui/Card';
 import { PrismOrbitRings } from '../components/ui/prism-orbit-rings';
 import { Button } from '../components/ui/Button';
-import { Badge, PriorityBadge, TaskStatusBadge } from '../components/ui/Badge';
+import {
+  Badge,
+  EventStatusBadge,
+  PriorityBadge,
+  ProgramStatusBadge,
+  TaskStatusBadge,
+} from '../components/ui/Badge';
 import { SearchInput } from '../components/ui/Input';
 import { EmptyState } from '../components/ui/EmptyState';
 import { TaskDetailModal } from '../components/TaskDetailModal';
@@ -26,6 +35,7 @@ import {
   type Division,
   type NavRoute,
   type Organization,
+  type OrganizationMember,
   type Program,
   type TaskItem,
   type TaskPriority,
@@ -47,10 +57,15 @@ export interface DashboardPageProps {
   events: CampusEvent[];
   tasks: TaskItem[];
   announcements: AnnouncementItem[];
+  members: OrganizationMember[];
   currentUid: string;
   onNavigate: (route: NavRoute) => void;
   onOpenEvent: (eventId: string) => void;
-  onUpdateTask: (taskId: string, updates: { status?: TaskStatus; priority?: TaskPriority }) => Promise<void>;
+  onOpenDivision: (divisionId: string) => void;
+  onUpdateTask: (
+    taskId: string,
+    updates: { status?: TaskStatus; priority?: TaskPriority; description?: string; dueDate?: string },
+  ) => Promise<void>;
   onDeleteTask: (taskId: string) => Promise<void>;
 }
 
@@ -68,203 +83,6 @@ const BAR_PALETTES = [
   { done: '#7dd3e8', rem: 'rgba(165, 243, 252, 0.36)' }, // pale cyan
   { done: '#f6c2b0', rem: 'rgba(246, 194, 176, 0.34)' }, // soft peach
 ];
-
-function buildSmoothPath(coords: { x: number; y: number }[]): string {
-  if (coords.length === 0) return '';
-  if (coords.length === 1) return `M ${coords[0].x} ${coords[0].y}`;
-  let d = `M ${coords[0].x} ${coords[0].y}`;
-  for (let i = 0; i < coords.length - 1; i++) {
-    const p0 = coords[i];
-    const p1 = coords[i + 1];
-    const cx = (p0.x + p1.x) / 2;
-    d += ` C ${cx} ${p0.y}, ${cx} ${p1.y}, ${p1.x} ${p1.y}`;
-  }
-  return d;
-}
-
-/**
- * Smooth dual-wave Liquid Glass SVG chart mirroring the reference "Payout Timeline" card.
- * Driven strictly by real org events, divisions, or task workflow stages.
- */
-function TaskTimelineChart({
-  data,
-  primaryLabel,
-  secondaryLabel,
-}: {
-  data: ChartPoint[];
-  primaryLabel: string;
-  secondaryLabel: string;
-}) {
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const width = 320;
-  const height = 140;
-  const padX = 18;
-  const padY = 20;
-  const innerW = width - padX * 2;
-  const innerH = height - padY * 2;
-
-  const maxVal = Math.max(
-    2,
-    ...data.map((d) => Math.max(d.primary, d.secondary))
-  );
-
-  const stepX = data.length > 1 ? innerW / (data.length - 1) : 0;
-
-  const primaryCoords = data.map((d, idx) => ({
-    x: data.length === 1 ? width / 2 : padX + idx * stepX,
-    y: padY + innerH - (d.primary / maxVal) * innerH,
-  }));
-
-  const secondaryCoords = data.map((d, idx) => ({
-    x: data.length === 1 ? width / 2 : padX + idx * stepX,
-    y: padY + innerH - (d.secondary / maxVal) * innerH,
-  }));
-
-  const primaryPath = buildSmoothPath(primaryCoords);
-  const secondaryPath = buildSmoothPath(secondaryCoords);
-
-  const activePoint = hoveredIdx !== null ? data[hoveredIdx] : null;
-
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-3 text-[11px] text-[var(--text-muted)]">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#6d89e8]" aria-hidden="true" />
-            {primaryLabel}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#f0a38e]" aria-hidden="true" />
-            {secondaryLabel}
-          </span>
-        </div>
-        {activePoint ? (
-          <span className="font-mono text-[10px] font-semibold text-[var(--text-primary)] tabular-nums truncate">
-            {activePoint.fullLabel}: {activePoint.primary}/{activePoint.secondary}
-          </span>
-        ) : null}
-      </div>
-
-      <div className="relative w-full">
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          className="h-[138px] w-full overflow-visible"
-          role="img"
-          aria-label={`${primaryLabel} and ${secondaryLabel} timeline chart`}
-        >
-          <defs>
-            <linearGradient id="orbyteWaveBlue" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#45b8ff" />
-              <stop offset="55%" stopColor="#9b7bff" />
-              <stop offset="100%" stopColor="#43e6d1" />
-            </linearGradient>
-            <linearGradient id="orbyteWavePeach" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#ffbd69" />
-              <stop offset="52%" stopColor="#ff9f87" />
-              <stop offset="100%" stopColor="#9b7bff" />
-            </linearGradient>
-            <linearGradient id="orbyteAreaCyan" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#45b8ff" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="#45b8ff" stopOpacity="0" />
-            </linearGradient>
-            <filter id="orbyteNodeSoftGlow" x="-80%" y="-80%" width="260%" height="260%">
-              <feGaussianBlur stdDeviation="3.2" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-          </defs>
-
-          {/* Subtle frosted horizontal guide lines */}
-          {[0.25, 0.55, 0.85].map((ratio) => (
-            <line
-              key={ratio}
-              x1={padX}
-              x2={width - padX}
-              y1={padY + innerH * ratio}
-              y2={padY + innerH * ratio}
-              stroke="currentColor"
-              className="text-[#8da0c4]/20 dark:text-white/10"
-              strokeWidth="1"
-            />
-          ))}
-
-          {/* Gentle cyan area wash under primary curve */}
-          {primaryCoords.length > 1 ? (
-            <path
-              d={`${primaryPath} L ${primaryCoords[primaryCoords.length - 1].x} ${height - padY} L ${primaryCoords[0].x} ${height - padY} Z`}
-              fill="url(#orbyteAreaCyan)"
-            />
-          ) : null}
-
-          {/* Glowing dual smooth splines */}
-          <path
-            d={secondaryPath}
-            fill="none"
-            stroke="url(#orbyteWavePeach)"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-            filter="url(#orbyteNodeSoftGlow)"
-          />
-          <path
-            d={primaryPath}
-            fill="none"
-            stroke="url(#orbyteWaveBlue)"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-          />
-
-          {/* Interactive luminous dot markers */}
-          {primaryCoords.map((pt, idx) => (
-            <g
-              key={`${data[idx].label}-p`}
-              onMouseEnter={() => setHoveredIdx(idx)}
-              onMouseLeave={() => setHoveredIdx(null)}
-              className="cursor-pointer"
-            >
-              <circle cx={pt.x} cy={pt.y} r="10" fill="transparent" />
-              <circle
-                cx={pt.x}
-                cy={pt.y}
-                r={hoveredIdx === idx ? 5 : 3.2}
-                fill="#ffffff"
-                stroke="#5e81f4"
-                strokeWidth="2"
-                filter={hoveredIdx === idx ? 'url(#orbyteNodeSoftGlow)' : undefined}
-              />
-            </g>
-          ))}
-
-          {secondaryCoords.map((pt, idx) => (
-            <circle
-              key={`${data[idx].label}-s`}
-              cx={pt.x}
-              cy={pt.y}
-              r={hoveredIdx === idx ? 4.5 : 2.8}
-              fill="#fff7f3"
-              stroke="#f0a38e"
-              strokeWidth="2"
-              pointerEvents="none"
-            />
-          ))}
-        </svg>
-
-        <div className="mt-1 flex items-center justify-between px-2">
-          {data.map((d) => (
-            <span
-              key={d.label}
-              className="font-mono text-[10px] text-[var(--text-muted)] truncate max-w-[60px]"
-              title={d.fullLabel}
-            >
-              {d.label}
-            </span>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /**
  * Pastel stacked vertical column chart mirroring the reference "Net vs Fees" card.
@@ -336,29 +154,141 @@ export function DashboardPage({
   events,
   tasks,
   announcements,
+  members,
   currentUid,
   onNavigate,
   onOpenEvent,
+  onOpenDivision,
   onUpdateTask,
   onDeleteTask,
 }: DashboardPageProps) {
+  const isManager = isManagerRole(organization.currentUserRole);
+  const isMemberView = !isManager;
+
   const [statusFilter, setStatusFilter] = useState<TaskStatus | 'all'>('all');
+  const [taskScope, setTaskScope] = useState<'all' | 'mine'>(isMemberView ? 'mine' : 'all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTask, setSelectedTask] = useState<TaskItem | null>(null);
+
+  useEffect(() => {
+    setTaskScope(isMemberView ? 'mine' : 'all');
+  }, [organization.id, isMemberView]);
 
   const openTasks = tasks.filter((t) => t.status !== 'done').length;
   const completedTasks = tasks.filter((t) => t.status === 'done').length;
   const activePrograms = programs.filter((p) => p.status === 'active').length;
   const myOpenTasks = tasks.filter((t) => t.isAssignedToCurrentUser && t.status !== 'done').length;
+  const myCompletedTasks = tasks.filter((t) => t.isAssignedToCurrentUser && t.status === 'done').length;
+
+  const currentMember = useMemo(
+    () => members.find((m) => m.id === currentUid) ?? null,
+    [members, currentUid],
+  );
+  const currentNameLower = (currentMember?.fullName ?? '').trim().toLowerCase();
+
+  // Real divisions where the signed-in user is registered
+  const myDivisions = useMemo(
+    () => divisions.filter((d) => d.isCurrentUserMember),
+    [divisions],
+  );
+  const profileDivisionFallback = useMemo(() => {
+    const raw = (currentMember?.divisionName ?? '').trim();
+    if (!raw || raw.toLowerCase() === 'general' || raw.toLowerCase() === 'general members') {
+      return null;
+    }
+    return raw;
+  }, [currentMember]);
+
+  // Real events the user leads, creates, holds assigned tasks in, or shares an event division with
+  const myEventsWithRole = useMemo(() => {
+    const myDivNameSet = new Set(myDivisions.map((d) => d.name.trim().toLowerCase()));
+    if (profileDivisionFallback) {
+      myDivNameSet.add(profileDivisionFallback.toLowerCase());
+    }
+
+    const results: {
+      event: CampusEvent;
+      roleLabel: string;
+      tone: 'yellow' | 'blue' | 'violet' | 'mint';
+    }[] = [];
+
+    for (const evt of events) {
+      const hasAssignedTask = tasks.some(
+        (t) => t.isAssignedToCurrentUser && t.contextType === 'event' && t.contextName === evt.name,
+      );
+      const inEventDivision = evt.eventDivisions.some(
+        (ed) =>
+          myDivNameSet.has(ed.name.trim().toLowerCase()) ||
+          (Boolean(currentNameLower) && ed.coordinatorName.trim().toLowerCase() === currentNameLower),
+      );
+
+      if (evt.eventLeaderUid === currentUid) {
+        results.push({ event: evt, roleLabel: 'Event Leader', tone: 'yellow' });
+      } else if (evt.currentUserCommitteeDivisionName) {
+        results.push({
+          event: evt,
+          roleLabel: `Panitia · ${evt.currentUserCommitteeDivisionName}`,
+          tone: 'mint',
+        });
+      } else if (hasAssignedTask) {
+        results.push({ event: evt, roleLabel: 'Task PIC', tone: 'blue' });
+      } else if (inEventDivision) {
+        results.push({ event: evt, roleLabel: 'Committee Division', tone: 'violet' });
+      } else if (evt.createdBy === currentUid) {
+        results.push({ event: evt, roleLabel: 'Event Coordinator', tone: 'mint' });
+      }
+    }
+
+    return results.sort((a, b) => a.event.date.localeCompare(b.event.date));
+  }, [events, tasks, myDivisions, profileDivisionFallback, currentUid, currentNameLower]);
+
+  // Real work programs the user owns, contributes tasks to, or joins through a linked event
+  const myProgramsWithRole = useMemo(() => {
+    const myEventProgramIds = new Set(
+      myEventsWithRole
+        .map((item) => item.event.programId)
+        .filter((pid): pid is string => Boolean(pid)),
+    );
+
+    const results: {
+      program: Program;
+      roleLabel: string;
+      tone: 'violet' | 'blue' | 'mint';
+    }[] = [];
+
+    for (const prg of programs) {
+      const isPic =
+        prg.createdBy === currentUid ||
+        (Boolean(currentNameLower) && prg.picName.trim().toLowerCase() === currentNameLower);
+      const hasAssignedTask = tasks.some(
+        (t) => t.isAssignedToCurrentUser && t.contextType === 'program' && t.contextName === prg.name,
+      );
+      const viaEvent = myEventProgramIds.has(prg.id);
+
+      if (isPic) {
+        results.push({ program: prg, roleLabel: 'Program PIC', tone: 'violet' });
+      } else if (hasAssignedTask) {
+        results.push({ program: prg, roleLabel: 'Contributor', tone: 'blue' });
+      } else if (viaEvent) {
+        results.push({ program: prg, roleLabel: 'Linked Event', tone: 'mint' });
+      }
+    }
+
+    return results;
+  }, [programs, tasks, myEventsWithRole, currentUid, currentNameLower]);
 
   const nextEvent = useMemo(() => {
-    const sorted = [...events].sort((a, b) => a.date.localeCompare(b.date));
+    const source = isMemberView && myEventsWithRole.length > 0
+      ? myEventsWithRole.map((item) => item.event)
+      : events;
+    const sorted = [...source].sort((a, b) => a.date.localeCompare(b.date));
     return sorted[0] ?? null;
-  }, [events]);
+  }, [events, isMemberView, myEventsWithRole]);
 
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tasks.filter((task) => {
+      const matchesScope = taskScope === 'all' || task.isAssignedToCurrentUser;
       const matchesStatus = statusFilter === 'all' || task.status === statusFilter;
       const matchesSearch =
         !q ||
@@ -366,9 +296,9 @@ export function DashboardPage({
         task.picName.toLowerCase().includes(q) ||
         task.contextName.toLowerCase().includes(q) ||
         task.divisionName.toLowerCase().includes(q);
-      return matchesStatus && matchesSearch;
+      return matchesScope && matchesStatus && matchesSearch;
     });
-  }, [tasks, statusFilter, searchQuery]);
+  }, [tasks, taskScope, statusFilter, searchQuery]);
 
   // 4 mini preview tiles under the Organization hero card (Next Event + Divisions/Events)
   const quickDockItems = useMemo(() => {
@@ -433,59 +363,49 @@ export function DashboardPage({
     return tiles.slice(0, 4);
   }, [divisions, events, nextEvent, onNavigate, onOpenEvent]);
 
-  // Real data series for smooth dual-wave timeline chart
-  const timelineChartData = useMemo<{
-    points: ChartPoint[];
-    primaryLabel: string;
-    secondaryLabel: string;
-  }>(() => {
-    if (events.length >= 2) {
-      const sorted = [...events].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5);
-      return {
-        primaryLabel: 'Total',
-        secondaryLabel: 'Done',
-        points: sorted.map((evt) => {
-          const d = formatDayMonth(evt.date);
-          return {
-            label: `${d.month} ${d.day}`,
-            fullLabel: evt.name,
-            primary: evt.totalTasks,
-            secondary: evt.completedTasks,
-          };
-        }),
-      };
+  // Local YYYY-MM-DD for accurate overdue comparisons across timezones
+  const todayIso = useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }, []);
+
+  // Open tasks assigned directly to the user or belonging to their division(s)
+  const myDivisionTasks = useMemo(() => {
+    const myDivNameSet = new Set(myDivisions.map((d) => d.name.trim().toLowerCase()));
+    if (profileDivisionFallback) {
+      myDivNameSet.add(profileDivisionFallback.toLowerCase());
     }
 
-    if (divisions.length >= 2) {
-      return {
-        primaryLabel: 'Total',
-        secondaryLabel: 'Done',
-        points: divisions.slice(0, 5).map((div) => ({
-          label: div.name.slice(0, 6),
-          fullLabel: div.name,
-          primary: div.totalTasks,
-          secondary: div.completedTasks,
-        })),
-      };
-    }
-
-    const stages: { key: TaskStatus; label: string; full: string }[] = [
-      { key: 'todo', label: 'To Do', full: 'To Do' },
-      { key: 'in_progress', label: 'Active', full: 'In Progress' },
-      { key: 'in_review', label: 'Review', full: 'In Review' },
-      { key: 'done', label: 'Done', full: 'Done' },
-    ];
-    return {
-      primaryLabel: 'All Tasks',
-      secondaryLabel: 'Assigned',
-      points: stages.map((st) => ({
-        label: st.label,
-        fullLabel: st.full,
-        primary: tasks.filter((t) => t.status === st.key).length,
-        secondary: tasks.filter((t) => t.status === st.key && t.isAssignedToCurrentUser).length,
-      })),
+    const priorityRank: Record<TaskPriority, number> = {
+      high: 0,
+      medium: 1,
+      low: 2,
     };
-  }, [divisions, events, tasks]);
+
+    return tasks
+      .filter((task) => {
+        if (task.status === 'done') return false;
+        if (task.isAssignedToCurrentUser) return true;
+        const divName = task.divisionName.trim().toLowerCase();
+        return Boolean(divName) && myDivNameSet.has(divName);
+      })
+      .sort((a, b) => {
+        if (a.isAssignedToCurrentUser !== b.isAssignedToCurrentUser) {
+          return a.isAssignedToCurrentUser ? -1 : 1;
+        }
+        const dateCmp = a.dueDate.localeCompare(b.dueDate);
+        if (dateCmp !== 0) return dateCmp;
+        return priorityRank[a.priority] - priorityRank[b.priority];
+      });
+  }, [tasks, myDivisions, profileDivisionFallback]);
+
+  const myDivisionOverdueCount = useMemo(
+    () => myDivisionTasks.filter((t) => Boolean(t.dueDate) && t.dueDate < todayIso).length,
+    [myDivisionTasks, todayIso],
+  );
 
   // Real data series for vertical pastel workload column chart
   const workloadChartData = useMemo<ChartPoint[]>(() => {
@@ -517,8 +437,344 @@ export function DashboardPage({
 
   const nextEventDate = nextEvent ? formatDayMonth(nextEvent.date) : null;
 
+  const myInvolvementCard = (
+    <Card
+      variant="default"
+      padding="md"
+      className="rounded-[24px] space-y-4 !bg-none bg-gradient-to-br from-[#c3d2f8]/95 via-[#cec8f7]/92 to-[#bcd6f6]/92 border-[#94a8e4]/80 shadow-[0_20px_48px_-22px_rgba(68,82,166,0.34),inset_0_1px_0_rgba(255,255,255,0.68)] dark:from-[#1b2242]/92 dark:via-[#221d42]/92 dark:to-[#182644]/92 dark:border-[#9b7bff]/35 dark:shadow-[0_20px_48px_-22px_rgba(3,7,18,0.78)]"
+    >
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border border-white/85 dark:border-[#9b7bff]/35 bg-white/75 dark:bg-gradient-to-br dark:from-[#9b7bff]/22 dark:to-[#45b8ff]/16 text-[#4634ad] dark:text-[#c7b8ff] shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-none">
+            <Sparkles className="h-4.5 w-4.5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#17203f] dark:text-[var(--text-primary)]">
+                My Role &amp; Involvement
+              </h2>
+              <Badge tone={isMemberView ? 'blue' : 'violet'}>
+                {organization.currentUserRole}
+              </Badge>
+            </div>
+            <p className="text-xs text-[#2f3d6c] dark:text-[var(--text-muted)]">
+              Divisions you joined, events &amp; committees you support, and active work programs.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 font-mono text-[11px] font-medium text-[#2c3a68] dark:text-[var(--text-muted)] tabular-nums shrink-0 pl-11">
+          <span>{myDivisions.length} div</span>
+          <span aria-hidden="true">·</span>
+          <span>{myEventsWithRole.length} events</span>
+          <span aria-hidden="true">·</span>
+          <span>{myProgramsWithRole.length} programs</span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3">
+        {/* 1. My Divisions */}
+        <div className="flex flex-col justify-between gap-3 rounded-[18px] border border-[#b6a6ec]/75 bg-gradient-to-br from-[#f6f3ff]/92 to-[#ece6ff]/82 p-4 shadow-[0_8px_20px_-14px_rgba(74,56,160,0.28),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-[var(--bento-violet-border)] dark:bg-[image:var(--bento-violet-bg)] dark:shadow-none">
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.04em] text-[#5b47c6] dark:text-[#c4b5fd]">
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                My Divisions
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate('divisions')}
+                className="font-mono text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
+              >
+                All
+              </button>
+            </div>
+
+            {myDivisions.length > 0 ? (
+              <div className="space-y-2">
+                {myDivisions.map((div) => (
+                  <button
+                    key={div.id}
+                    type="button"
+                    onClick={() => onOpenDivision(div.id)}
+                    className="group flex w-full items-center justify-between gap-2 rounded-[12px] border border-white/95 dark:border-white/[0.10] bg-white/88 dark:bg-white/[0.06] px-3 py-2 text-left transition-colors hover:bg-white dark:hover:bg-white/[0.10] shadow-[0_2px_6px_-2px_rgba(74,56,160,0.12)] dark:shadow-none cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-display text-[13px] font-bold text-[var(--text-primary)]">
+                        {div.name}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+                        <span>{div.currentUserDivisionRole ?? 'Division Member'}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{div.completedTasks}/{div.totalTasks} tasks</span>
+                      </div>
+                    </div>
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                  </button>
+                ))}
+              </div>
+            ) : profileDivisionFallback ? (
+              <div className="rounded-[12px] border border-white/70 dark:border-white/[0.10] bg-white/55 dark:bg-white/[0.05] px-3 py-2.5 space-y-1">
+                <div className="font-display text-[13px] font-bold text-[var(--text-primary)]">
+                  {profileDivisionFallback}
+                </div>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Listed in your member directory. Join the division workspace to unlock notes.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-[12px] border border-dashed border-[var(--border-default)] bg-white/40 dark:bg-white/[0.03] px-3 py-3 text-center space-y-1.5">
+                <p className="text-xs text-[var(--text-muted)]">
+                  You haven&apos;t joined a division yet.
+                </p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 rounded-full text-[11px]"
+                  onClick={() => onNavigate('divisions')}
+                >
+                  Join Division
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 2. Events & Committees */}
+        <div className="flex flex-col justify-between gap-3 rounded-[18px] border border-[#96c0f5]/75 bg-gradient-to-br from-[#f2f8ff]/92 to-[#e0efff]/82 p-4 shadow-[0_8px_20px_-14px_rgba(45,90,185,0.26),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-[var(--bento-blue-border)] dark:bg-[image:var(--bento-blue-bg)] dark:shadow-none">
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.04em] text-[#3557cf] dark:text-[#7cc8ff]">
+                <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+                Events &amp; Committees
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate('events')}
+                className="font-mono text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
+              >
+                All
+              </button>
+            </div>
+
+            {myEventsWithRole.length > 0 ? (
+              <div className="space-y-2">
+                {myEventsWithRole.slice(0, 3).map(({ event: evt, roleLabel, tone }) => (
+                  <button
+                    key={evt.id}
+                    type="button"
+                    onClick={() => onOpenEvent(evt.id)}
+                    className="group flex w-full items-start justify-between gap-2 rounded-[12px] border border-white/95 dark:border-white/[0.10] bg-white/88 dark:bg-white/[0.06] px-3 py-2 text-left transition-colors hover:bg-white dark:hover:bg-white/[0.10] shadow-[0_2px_6px_-2px_rgba(45,90,185,0.12)] dark:shadow-none cursor-pointer"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="truncate font-display text-[13px] font-bold text-[var(--text-primary)]">
+                        {evt.name}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={tone}>{roleLabel}</Badge>
+                        <EventStatusBadge status={evt.status} />
+                      </div>
+                      <div className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums truncate">
+                        {formatShortDate(evt.date)} · {evt.location}
+                      </div>
+                    </div>
+                    <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-[12px] border border-dashed border-[var(--border-default)] bg-white/40 dark:bg-white/[0.03] px-3 py-3 text-center space-y-1.5">
+                <p className="text-xs text-[var(--text-muted)]">
+                  No event committee role assigned yet.
+                </p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 rounded-full text-[11px]"
+                  onClick={() => onNavigate('events')}
+                >
+                  Browse Events
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 3. Work Programs */}
+        <div className="flex flex-col justify-between gap-3 rounded-[18px] border border-[#8bd3df]/75 bg-gradient-to-br from-[#effbfd]/92 to-[#daf4f8]/82 p-4 shadow-[0_8px_20px_-14px_rgba(20,118,136,0.25),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-[var(--bento-mint-border)] dark:bg-[image:var(--bento-mint-bg)] dark:shadow-none">
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.04em] text-[#0f7688] dark:text-[#67e8f9]">
+                <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
+                Work Programs
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate('programs')}
+                className="font-mono text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
+              >
+                All
+              </button>
+            </div>
+
+            {myProgramsWithRole.length > 0 ? (
+              <div className="space-y-2">
+                {myProgramsWithRole.slice(0, 3).map(({ program: prg, roleLabel, tone }) => (
+                  <button
+                    key={prg.id}
+                    type="button"
+                    onClick={() => onNavigate('programs')}
+                    className="group flex w-full items-start justify-between gap-2 rounded-[12px] border border-white/95 dark:border-white/[0.10] bg-white/88 dark:bg-white/[0.06] px-3 py-2 text-left transition-colors hover:bg-white dark:hover:bg-white/[0.10] shadow-[0_2px_6px_-2px_rgba(20,118,136,0.12)] dark:shadow-none cursor-pointer"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="truncate font-display text-[13px] font-bold text-[var(--text-primary)]">
+                        {prg.name}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={tone}>{roleLabel}</Badge>
+                        <ProgramStatusBadge status={prg.status} />
+                      </div>
+                      <div className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums truncate">
+                        {prg.period} · {prg.completedTasks}/{prg.totalTasks} tasks
+                      </div>
+                    </div>
+                    <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-[12px] border border-dashed border-[var(--border-default)] bg-white/40 dark:bg-white/[0.03] px-3 py-3 text-center space-y-1.5">
+                <p className="text-xs text-[var(--text-muted)]">
+                  Not linked to a work program yet.
+                </p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 rounded-full text-[11px]"
+                  onClick={() => onNavigate('programs')}
+                >
+                  View Programs
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+
+  const myDivisionTasksCard = (
+    <Card variant="default" padding="md" className="rounded-[24px] space-y-3.5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border border-white/80 dark:border-[#ffbd69]/35 bg-gradient-to-br from-[#fff3d6] to-[#e4ecff] dark:from-[#ffbd69]/22 dark:to-[#45b8ff]/16 text-[#9f5f12] dark:text-[#ffe28a]">
+            <CheckSquare className="h-4.5 w-4.5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[var(--text-primary)]">
+                My Division Tasks
+              </h2>
+              <Badge tone="blue">{myDivisionTasks.length} open</Badge>
+              {myDivisionOverdueCount > 0 ? (
+                <Badge tone="pink">
+                  <AlertCircle className="mr-1 inline h-3 w-3" aria-hidden="true" />
+                  {myDivisionOverdueCount} overdue
+                </Badge>
+              ) : null}
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              Open tasks assigned to you or inside your division workspace.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigate('my-tasks')}
+          className="shrink-0 font-mono text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer pt-1"
+        >
+          View All
+        </button>
+      </div>
+
+      {myDivisionTasks.length > 0 ? (
+        <div className="space-y-2">
+          {myDivisionTasks.slice(0, 5).map((task) => {
+            const isOverdue = Boolean(task.dueDate) && task.dueDate < todayIso;
+            return (
+              <button
+                key={task.id}
+                type="button"
+                onClick={() => setSelectedTask(task)}
+                className="group flex w-full flex-col gap-2 rounded-[14px] border border-white/75 dark:border-white/[0.10] bg-white/58 dark:bg-white/[0.05] px-3.5 py-3 text-left transition-colors hover:bg-white/85 dark:hover:bg-white/[0.09] cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="truncate font-display text-[13.5px] font-bold text-[var(--text-primary)]">
+                      {task.title}
+                    </div>
+                    <div className="truncate font-mono text-[10.5px] text-[var(--text-muted)]">
+                      {task.contextName} · {task.divisionName}
+                    </div>
+                  </div>
+                  <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone={task.isAssignedToCurrentUser ? 'yellow' : 'violet'}>
+                    {task.isAssignedToCurrentUser ? 'Assigned to Me' : 'Division Task'}
+                  </Badge>
+                  {isOverdue ? <Badge tone="pink">Overdue</Badge> : null}
+                  <TaskStatusBadge status={task.status} />
+                  <PriorityBadge priority={task.priority} />
+                  <span
+                    className={`ml-auto font-mono text-[10.5px] tabular-nums ${
+                      isOverdue
+                        ? 'font-semibold text-[#d94862] dark:text-[#ff718a]'
+                        : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    Due {formatShortDate(task.dueDate)}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+
+          {myDivisionTasks.length > 5 ? (
+            <button
+              type="button"
+              onClick={() => onNavigate('my-tasks')}
+              className="w-full rounded-[12px] border border-dashed border-[var(--border-default)] py-2 text-center font-mono text-[11px] font-medium text-[var(--text-muted)] hover:bg-white/40 dark:hover:bg-white/[0.04] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              See all {myDivisionTasks.length} tasks in My Tasks
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <div className="rounded-[16px] border border-dashed border-[var(--border-default)] bg-white/35 dark:bg-white/[0.03] px-4 py-5 text-center space-y-2">
+          <p className="text-xs text-[var(--text-muted)]">
+            {myDivisions.length > 0 || profileDivisionFallback
+              ? 'All caught up! No open tasks for you or your division right now.'
+              : 'Join a division to see tasks shared with your team here.'}
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="h-8 rounded-full text-xs"
+            onClick={() =>
+              onNavigate(myDivisions.length > 0 || profileDivisionFallback ? 'my-tasks' : 'divisions')
+            }
+          >
+            {myDivisions.length > 0 || profileDivisionFallback ? 'Open My Tasks' : 'Browse Divisions'}
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+
   return (
     <div className="mx-auto w-full max-w-[1360px] space-y-5 px-4 py-5 pb-28 md:px-6 md:py-7 md:pb-12">
+
       {/* Main 2-column Liquid Glass Bento Grid mirroring the reference layout */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
         {/* ================= LEFT COLUMN (Hero Virtual Card + Mini Dock + Inbox + Shortcuts) ================= */}
@@ -574,14 +830,25 @@ export function DashboardPage({
                     </button>
                   ) : null}
                 </div>
-                <Button variant="accent" size="sm" className="rounded-full px-4" onClick={() => onNavigate('documents')}>
-                  Upload to Drive
+                <Button
+                  variant="accent"
+                  size="sm"
+                  className="rounded-full px-4"
+                  onClick={() => onNavigate(isMemberView ? 'my-tasks' : 'documents')}
+                >
+                  {isMemberView ? 'My Tasks' : 'Upload to Drive'}
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
               </div>
             </div>
             <div className="retro-checker-bar relative z-10 h-1.5 w-full opacity-90" aria-hidden="true" />
           </Card>
+
+          {/* 1b. Personalized Role & Involvement directly below the Organization card */}
+          {myInvolvementCard}
+
+          {/* 1c. Division & Personal Tasks directly below My Role & Involvement */}
+          {myDivisionTasksCard}
 
           {/* 2. Floating Dock of 4 Mini Preview Tiles (mirrors 4 card thumbnails beneath virtual card) */}
           {quickDockItems.length > 0 ? (
@@ -716,91 +983,99 @@ export function DashboardPage({
 
         {/* ================= RIGHT COLUMN (3 KPIs + 2 Charts + Action Bar + Task Board Table) ================= */}
         <div className="flex flex-col gap-5 lg:col-span-7">
-          {/* 1. Three Compact Top KPI Cards (mirrors Balance / Spend / Rewards) */}
-          <section aria-label="Organization overview metrics" className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
-            {/* Open Tasks */}
+          {/* 1. Three Compact Top KPI Cards — tailored to Member vs Manager role */}
+          <section
+            aria-label={isMemberView ? 'My workspace overview' : 'Organization overview metrics'}
+            className="grid grid-cols-2 gap-3.5 sm:grid-cols-3"
+          >
+            {/* Card 1: My Tasks (Member) / Open Tasks (Manager) */}
             <Card variant="blue" padding="none" className="col-span-1 flex min-w-0 flex-col justify-between gap-2 p-4 sm:p-5 rounded-[20px]">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="font-display text-xs font-semibold text-[var(--text-secondary)] truncate">
-                  Open Tasks
+                  {isMemberView ? 'My Open Tasks' : 'Open Tasks'}
                 </span>
                 <CheckSquare className="h-4 w-4 shrink-0 text-[#5271dc] dark:text-[#93c5fd]" aria-hidden="true" />
               </div>
               <div className="space-y-1">
                 <div className="font-display text-3xl sm:text-[34px] font-bold leading-none tracking-[-0.03em] tabular-nums text-[var(--text-primary)]">
-                  {openTasks}
+                  {isMemberView ? myOpenTasks : openTasks}
                 </div>
                 <p className="inline-flex items-center rounded-full bg-[#e0f5f7]/80 dark:bg-[#195360]/45 px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#156975] dark:text-[#86eff5]">
-                  {completedTasks} completed
+                  {isMemberView ? myCompletedTasks : completedTasks} completed
                 </p>
               </div>
             </Card>
 
-            {/* Programs */}
+            {/* Card 2: My Divisions (Member) / Programs (Manager) */}
             <Card variant="violet" padding="none" className="col-span-1 flex min-w-0 flex-col justify-between gap-2 p-4 sm:p-5 rounded-[20px]">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="font-display text-xs font-semibold text-[var(--text-secondary)] truncate">
-                  Programs
+                  {isMemberView ? 'My Divisions' : 'Programs'}
                 </span>
-                <FolderKanban className="h-4 w-4 shrink-0 text-[#6e56cf] dark:text-[#c4b5fd]" aria-hidden="true" />
+                {isMemberView ? (
+                  <Layers className="h-4 w-4 shrink-0 text-[#6e56cf] dark:text-[#c4b5fd]" aria-hidden="true" />
+                ) : (
+                  <FolderKanban className="h-4 w-4 shrink-0 text-[#6e56cf] dark:text-[#c4b5fd]" aria-hidden="true" />
+                )}
               </div>
               <div className="space-y-1">
                 <div className="font-display text-3xl sm:text-[34px] font-bold leading-none tracking-[-0.03em] tabular-nums text-[var(--text-primary)]">
-                  {programs.length}
+                  {isMemberView ? myDivisions.length : programs.length}
                 </div>
                 <p className="inline-flex items-center rounded-full bg-[#f5e1f0]/80 dark:bg-[#5c2a53]/45 px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#7a2a6b] dark:text-[#f5c2e7]">
-                  {activePrograms} active · {events.length} events
+                  {isMemberView
+                    ? `of ${organization.divisionCount} org divisions`
+                    : `${activePrograms} active · ${events.length} events`}
                 </p>
               </div>
             </Card>
 
-            {/* Members (with compact division count badge on right like Rewards card) */}
+            {/* Card 3: Events & Programs Joined (Member) / Members (Manager) */}
             <Card variant="default" padding="none" className="col-span-2 sm:col-span-1 flex min-w-0 flex-col justify-between gap-2 p-4 sm:p-5 rounded-[20px]">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="font-display text-xs font-semibold text-[var(--text-secondary)] truncate">
-                  Members
+                  {isMemberView ? 'Committees & Programs' : 'Members'}
                 </span>
-                <Users className="h-4 w-4 shrink-0 text-[#0f9cb0] dark:text-[#67e8f9]" aria-hidden="true" />
+                {isMemberView ? (
+                  <CalendarDays className="h-4 w-4 shrink-0 text-[#0f9cb0] dark:text-[#67e8f9]" aria-hidden="true" />
+                ) : (
+                  <Users className="h-4 w-4 shrink-0 text-[#0f9cb0] dark:text-[#67e8f9]" aria-hidden="true" />
+                )}
               </div>
               <div className="flex items-end justify-between gap-2">
                 <div className="space-y-1 min-w-0">
                   <div className="font-display text-3xl sm:text-[34px] font-bold leading-none tracking-[-0.03em] tabular-nums text-[var(--text-primary)]">
-                    {organization.memberCount}
+                    {isMemberView
+                      ? myEventsWithRole.length + myProgramsWithRole.length
+                      : organization.memberCount}
                   </div>
                   <p className="truncate text-[11px] text-[var(--text-muted)]">
-                    {organization.divisionCount} divisions
+                    {isMemberView
+                      ? `${myEventsWithRole.length} events · ${myProgramsWithRole.length} programs`
+                      : `${organization.divisionCount} divisions`}
                   </p>
                 </div>
                 <div
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/85 dark:border-white/14 bg-white/75 dark:bg-white/[0.08] font-display text-base font-bold tabular-nums text-[var(--text-primary)] shadow-[0_6px_14px_-8px_rgba(64,78,120,0.22)]"
-                  title={`${organization.divisionCount} active divisions`}
+                  title={
+                    isMemberView
+                      ? `${myEventsWithRole.length} events joined`
+                      : `${organization.divisionCount} active divisions`
+                  }
                 >
-                  {organization.divisionCount}
+                  {isMemberView ? myEventsWithRole.length : organization.divisionCount}
                 </div>
               </div>
             </Card>
           </section>
 
-          {/* 2. Two Side-by-Side Frosted Glass Charts (mirrors Payout Timeline + Net vs Fees) */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Card variant="default" padding="md" className="rounded-[22px] space-y-2">
-              <h2 className="font-display text-[15px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
-                Task Timeline
-              </h2>
-              <TaskTimelineChart
-                data={timelineChartData.points}
-                primaryLabel={timelineChartData.primaryLabel}
-                secondaryLabel={timelineChartData.secondaryLabel}
-              />
-            </Card>
-
-            <Card variant="default" padding="md" className="rounded-[22px] space-y-2">
-              <h2 className="font-display text-[15px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
-                Division Workload
-              </h2>
-              <WorkloadColumnsChart data={workloadChartData} />
-            </Card>
-          </div>
+          {/* 2. Frosted Glass Division Workload Chart */}
+          <Card variant="default" padding="md" className="rounded-[22px] space-y-2">
+            <h2 className="font-display text-[15px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
+              Division Workload
+            </h2>
+            <WorkloadColumnsChart data={workloadChartData} />
+          </Card>
 
           {/* 3. Horizontal Floating Quick-Action Strip (mirrors New payout / Issue card / Search strip) */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -852,6 +1127,42 @@ export function DashboardPage({
           {/* 4. Bottom-Right Frosted Active Task Board Table (mirrors segmented filter + rows + blue action pills) */}
           <Card variant="default" padding="none" className="rounded-[22px]">
             <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1 rounded-full border border-white/75 dark:border-white/[0.12] bg-white/45 dark:bg-white/[0.05] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setTaskScope('mine')}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold cursor-pointer transition-colors ${
+                      taskScope === 'mine'
+                        ? 'bg-white text-[#1a2136] dark:bg-[#9b7bff]/28 dark:text-[#f1f4ff] shadow-xs'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    Assigned to Me ({tasks.filter((t) => t.isAssignedToCurrentUser).length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTaskScope('all')}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold cursor-pointer transition-colors ${
+                      taskScope === 'all'
+                        ? 'bg-white text-[#1a2136] dark:bg-[#9b7bff]/28 dark:text-[#f1f4ff] shadow-xs'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    All Org ({tasks.length})
+                  </button>
+                </div>
+
+                <SearchInput
+                  containerClassName="w-full sm:w-48"
+                  className="h-9 rounded-full text-xs"
+                  placeholder="Search task or PIC..."
+                  aria-label="Search tasks"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
+
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 {/* Segmented Pill Tabs with glowing powder-blue active pill */}
                 <div
@@ -879,15 +1190,6 @@ export function DashboardPage({
                     );
                   })}
                 </div>
-
-                <SearchInput
-                  containerClassName="w-full sm:w-48"
-                  className="h-9 rounded-full text-xs"
-                  placeholder="Search task or PIC..."
-                  aria-label="Search tasks"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
               </div>
             </div>
 
@@ -950,10 +1252,11 @@ export function DashboardPage({
                   icon={<Search className="h-5 w-5" />}
                   title="No matching tasks"
                   description="Try clearing your search query or switching to a different status filter."
-                  actionLabel="Reset Filters"
+                  actionLabel={taskScope === 'mine' ? 'Show All Org Tasks' : 'Reset Filters'}
                   onAction={() => {
                     setStatusFilter('all');
                     setSearchQuery('');
+                    if (taskScope === 'mine') setTaskScope('all');
                   }}
                 />
               </div>

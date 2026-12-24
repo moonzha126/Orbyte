@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { FirebaseProvider, useFirebase } from './context/FirebaseContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -136,6 +136,7 @@ function OrbyteWorkspace() {
   const [bundleLoading, setBundleLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const bundleCacheRef = useRef<Map<string, OrganizationBundle>>(new Map());
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedDivisionId, setSelectedDivisionId] = useState<string | null>(null);
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
@@ -173,6 +174,7 @@ function OrbyteWorkspace() {
 
   useEffect(() => {
     if (!authReady || !user) {
+      bundleCacheRef.current.clear();
       setMemberships([]);
       setActiveOrgId(null);
       setBundle(null);
@@ -181,6 +183,13 @@ function OrbyteWorkspace() {
     }
     void loadMemberships();
   }, [authReady, user, loadMemberships]);
+
+  // Keep in-memory org cache synchronized whenever the active bundle updates
+  useEffect(() => {
+    if (bundle) {
+      bundleCacheRef.current.set(bundle.organization.id, bundle);
+    }
+  }, [bundle]);
 
   const activeMembership = useMemo(
     () => memberships.find((m) => m.orgId === activeOrgId) ?? null,
@@ -193,9 +202,17 @@ function OrbyteWorkspace() {
       return;
     }
     let cancelled = false;
-    const fetchBundle = async () => {
+    const cached = bundleCacheRef.current.get(activeMembership.orgId);
+    if (cached) {
+      // Display cached workspace instantly while revalidating silently in the background
+      setBundle(cached);
+      setBundleLoading(false);
+      setLoadError(null);
+    } else {
       setBundleLoading(true);
       setLoadError(null);
+    }
+    const fetchBundle = async () => {
       try {
         const nextBundle = await loadOrganizationBundle(
           activeMembership.orgId,
@@ -203,10 +220,11 @@ function OrbyteWorkspace() {
           activeMembership.role,
         );
         if (!cancelled) {
+          bundleCacheRef.current.set(activeMembership.orgId, nextBundle);
           setBundle(nextBundle);
         }
       } catch (err) {
-        if (!cancelled) {
+        if (!cancelled && !cached) {
           setLoadError(err instanceof Error ? err.message : 'Unable to load organization workspace.');
         }
       } finally {
@@ -245,7 +263,7 @@ function OrbyteWorkspace() {
     [memberships, bundle],
   );
 
-  const handleNavigate = (route: NavRoute) => {
+  const handleNavigate = useCallback((route: NavRoute) => {
     setActiveRoute(route);
     if (route !== 'events') {
       setSelectedEventId(null);
@@ -253,19 +271,27 @@ function OrbyteWorkspace() {
     if (route !== 'divisions') {
       setSelectedDivisionId(null);
     }
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  };
+    if (window.scrollY > 4) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, []);
 
-  const handleSelectOrganization = (orgId: string) => {
+  const handleSelectOrganization = useCallback((orgId: string) => {
     setActiveOrgId(orgId);
     setSelectedEventId(null);
     setSelectedDivisionId(null);
     setActiveRoute('dashboard');
-  };
+  }, []);
 
   const handleOpenEvent = (eventId: string) => {
     setSelectedEventId(eventId);
     setActiveRoute('events');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const handleOpenDivision = (divisionId: string) => {
+    setSelectedDivisionId(divisionId);
+    setActiveRoute('divisions');
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -281,13 +307,15 @@ function OrbyteWorkspace() {
 
   const handleUpdateTask = async (
     taskId: string,
-    updates: { status?: TaskStatus; priority?: TaskPriority },
+    updates: { status?: TaskStatus; priority?: TaskPriority; description?: string; dueDate?: string },
   ) => {
     if (!bundle) return;
     await updateTaskDetails(bundle.organization.id, taskId, updates);
     setBundle((prev) => {
       if (!prev) return prev;
-      const nextTasks = prev.tasks.map((t) => (t.id === taskId ? { ...t, ...updates } : t));
+      const nextTasks = prev.tasks
+        .map((t) => (t.id === taskId ? { ...t, ...updates } : t))
+        .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
       return syncBundleMetrics(prev, nextTasks, prev.events);
     });
   };
@@ -394,9 +422,11 @@ function OrbyteWorkspace() {
           events={bundle.events}
           tasks={bundle.tasks}
           announcements={bundle.announcements}
+          members={bundle.members}
           currentUid={user.uid}
           onNavigate={handleNavigate}
           onOpenEvent={handleOpenEvent}
+          onOpenDivision={handleOpenDivision}
           onUpdateTask={handleUpdateTask}
           onDeleteTask={handleDeleteTask}
         />
@@ -442,7 +472,10 @@ function OrbyteWorkspace() {
       {activeRoute === 'programs' ? (
         <ProgramsView
           programs={bundle.programs}
+          events={bundle.events}
+          tasks={bundle.tasks}
           organization={bundle.organization}
+          onOpenEvent={handleOpenEvent}
           onProgramsChange={(next) => setBundle((prev) => (prev ? { ...prev, programs: next } : prev))}
         />
       ) : null}

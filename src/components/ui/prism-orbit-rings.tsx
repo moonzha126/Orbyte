@@ -203,7 +203,7 @@ export function PrismOrbitRings({ className = '' }: PrismOrbitRingsProps) {
       const width = parent ? parent.clientWidth : canvas.clientWidth;
       const height = parent ? parent.clientHeight : canvas.clientHeight;
       if (width <= 0 || height <= 0) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.35);
       const nextW = Math.floor(width * dpr);
       const nextH = Math.floor(height * dpr);
       if (canvas.width !== nextW || canvas.height !== nextH) {
@@ -247,20 +247,60 @@ export function PrismOrbitRings({ className = '' }: PrismOrbitRingsProps) {
     host?.addEventListener('pointerleave', handlePointerLeave, { passive: true });
 
     let rafId = 0;
+    let isVisible = true;
+    let isDocVisible = !document.hidden;
     const start = performance.now();
 
-    if (prefersReducedMotion) {
-      drawFrame(2.4);
-    } else {
+    const startLoop = () => {
+      if (prefersReducedMotion || rafId || !isVisible || !isDocVisible) return;
       const loop = (now: number) => {
+        if (!isVisible || !isDocVisible) {
+          rafId = 0;
+          return;
+        }
         drawFrame((now - start) / 1000);
         rafId = window.requestAnimationFrame(loop);
       };
       rafId = window.requestAnimationFrame(loop);
+    };
+
+    const stopLoop = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              isVisible = Boolean(entries[0]?.isIntersecting);
+              if (isVisible) startLoop();
+              else stopLoop();
+            },
+            { threshold: 0.02 },
+          )
+        : null;
+    if (io && host) io.observe(host);
+
+    const handleVisibility = () => {
+      isDocVisible = !document.hidden;
+      if (isDocVisible) startLoop();
+      else stopLoop();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    if (prefersReducedMotion) {
+      drawFrame(2.4);
+    } else {
+      startLoop();
     }
 
     return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
+      stopLoop();
+      io?.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibility);
       ro.disconnect();
       host?.removeEventListener('pointermove', handlePointerMove);
       host?.removeEventListener('pointerleave', handlePointerLeave);

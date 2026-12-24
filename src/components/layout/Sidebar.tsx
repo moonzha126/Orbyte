@@ -402,9 +402,9 @@ function SidebarContent({
       lastTimeRef.current = now;
 
       const p = physicsRef.current;
-      // Calm, weighty Liquid Glass spring (not twitchy or oversensitive)
-      const stiffness = p.dragging ? 340 : 220;
-      const damping = p.dragging ? 30 : 26;
+      // Crisp, calm Liquid Glass spring (snappy response without twitchiness)
+      const stiffness = p.dragging ? 420 : 320;
+      const damping = p.dragging ? 34 : 30;
 
       const ay = (p.targetY - p.y) * stiffness - p.vy * damping;
       p.vy += ay * dt;
@@ -608,8 +608,8 @@ function SidebarContent({
         aria-current={activeRoute === item.id ? 'page' : undefined}
         className={`group relative z-20 ml-0 flex h-[38px] items-center rounded-r-[22px] transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9b7bff] ${
           isActive
-            ? 'w-[98px] justify-center text-[#3b5bdb] dark:text-[#f1f4ff]'
-            : 'w-[58px] justify-center text-[#52607e] dark:text-[#aab6d1] hover:bg-white/50 dark:hover:bg-[#202d48]/80 hover:text-[#1a2136] dark:hover:text-[#f1f4ff]'
+            ? 'w-[98px] justify-center text-[#3b5bdb] dark:text-[#ffe28a] dark:drop-shadow-[0_0_8px_rgba(255,212,102,0.72)]'
+            : 'w-[58px] justify-center text-[#52607e] dark:text-[#b4c0dc] hover:bg-white/50 dark:hover:bg-[#202d48]/80 hover:text-[#1a2136] dark:hover:text-[#f1f4ff]'
         }`}
       >
         <span
@@ -649,8 +649,8 @@ function SidebarContent({
         aria-current={activeRoute === item.id ? 'page' : undefined}
         className={`relative z-20 flex w-full items-center gap-3 rounded-r-[18px] rounded-l-[10px] px-3.5 py-2.5 text-sm whitespace-nowrap transition-colors duration-200 cursor-pointer ${
           isActive
-            ? 'font-semibold text-[#3b5bdb] dark:text-[#f1f4ff] pr-7'
-            : 'font-medium text-[#4b5875] dark:text-[#aab6d1] hover:bg-white/45 dark:hover:bg-[#202d48]/75 hover:text-[#1a2136] dark:hover:text-[#f1f4ff]'
+            ? 'font-semibold text-[#3b5bdb] dark:text-[#ffe28a] dark:drop-shadow-[0_0_8px_rgba(255,212,102,0.72)] pr-7'
+            : 'font-medium text-[#4b5875] dark:text-[#b4c0dc] hover:bg-white/45 dark:hover:bg-[#202d48]/75 hover:text-[#1a2136] dark:hover:text-[#f1f4ff]'
         }`}
       >
         <span className={`shrink-0 transition-transform duration-200 ${isActive ? 'scale-[1.06]' : ''}`} aria-hidden="true">
@@ -700,7 +700,7 @@ function SidebarContent({
             ref={lensRef}
             aria-hidden="true"
             style={{ opacity: 0, transformOrigin: 'left center' }}
-            className="pointer-events-none absolute left-0 top-0 z-10 w-[98px] rounded-r-[22px] bg-white/95 dark:bg-gradient-to-r dark:from-[#9b7bff]/32 dark:via-[#7b5ef0]/26 dark:to-[#45b8ff]/22 border-y border-r border-white/95 dark:border-[#9b7bff]/60 backdrop-blur-xl shadow-[6px_6px_22px_rgba(64,78,120,0.18),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[8px_0_26px_-6px_rgba(155,123,255,0.42),inset_0_1px_0_rgba(241,244,255,0.22)] will-change-transform data-[moving=true]:shadow-[8px_10px_28px_rgba(82,113,220,0.32),inset_0_1.5px_2px_rgba(255,255,255,1),0_0_0_1px_rgba(147,197,253,0.45)] dark:data-[moving=true]:shadow-[10px_0_32px_-4px_rgba(155,123,255,0.58),0_0_0_1px_rgba(155,123,255,0.65)]"
+            className="pointer-events-none absolute left-0 top-0 z-10 w-[98px] rounded-r-[22px] bg-white/95 dark:bg-gradient-to-r dark:from-[#1f2945]/95 dark:via-[#262348]/90 dark:to-[#1a2845]/92 border-y border-r border-white/95 dark:border-[#ffbd69]/55 backdrop-blur-xl shadow-[6px_6px_22px_rgba(64,78,120,0.18),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[8px_0_26px_-6px_rgba(255,189,105,0.28),inset_0_1px_0_rgba(255,226,138,0.26)] will-change-transform data-[moving=true]:shadow-[8px_10px_28px_rgba(82,113,220,0.32),inset_0_1.5px_2px_rgba(255,255,255,1),0_0_0_1px_rgba(147,197,253,0.45)] dark:data-[moving=true]:shadow-[10px_0_32px_-4px_rgba(255,189,105,0.42),0_0_0_1px_rgba(255,212,102,0.58)]"
           >
             {/* Subtle blue-violet chromatic dispersion sheen while gliding */}
             <span
@@ -710,7 +710,7 @@ function SidebarContent({
                   'linear-gradient(135deg, rgba(165,243,252,0.22) 0%, transparent 45%, rgba(196,181,253,0.22) 100%)',
               }}
             />
-            <span className="cosmic-beacon absolute right-[9px] top-1/2 h-[6px] w-[6px] -translate-y-1/2 rounded-full bg-[#5271dc] dark:bg-[#9b7bff] dark:shadow-[0_0_10px_2px_rgba(155,123,255,0.75)]" />
+            <span className="cosmic-beacon absolute right-[9px] top-1/2 h-[6px] w-[6px] -translate-y-1/2 rounded-full bg-[#5271dc] dark:bg-[#ffe28a] dark:shadow-[0_0_12px_2px_rgba(255,210,96,0.88)]" />
           </div>
           {NAV_ITEMS.map(renderRailItem)}
         </nav>
@@ -877,7 +877,7 @@ function SidebarContent({
           ref={lensRef}
           aria-hidden="true"
           style={{ opacity: 0, transformOrigin: 'center center' }}
-          className="pointer-events-none absolute left-2.5 right-4 top-0 z-10 rounded-r-[18px] rounded-l-[10px] bg-white/92 dark:bg-gradient-to-r dark:from-[#9b7bff]/32 dark:via-[#7b5ef0]/24 dark:to-[#45b8ff]/20 border border-white/95 dark:border-[#9b7bff]/58 backdrop-blur-xl shadow-[0_8px_22px_-8px_rgba(64,78,120,0.22),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_8px_26px_-8px_rgba(155,123,255,0.42),inset_0_1px_0_rgba(241,244,255,0.22)] will-change-transform data-[moving=true]:shadow-[0_12px_28px_-8px_rgba(82,113,220,0.34),inset_0_1.5px_2px_rgba(255,255,255,1),0_0_0_1px_rgba(147,197,253,0.45)] dark:data-[moving=true]:shadow-[0_12px_32px_-6px_rgba(155,123,255,0.58),0_0_0_1px_rgba(155,123,255,0.65)]"
+          className="pointer-events-none absolute left-2.5 right-4 top-0 z-10 rounded-r-[18px] rounded-l-[10px] bg-white/92 dark:bg-gradient-to-r dark:from-[#1f2945]/95 dark:via-[#262348]/90 dark:to-[#1a2845]/92 border border-white/95 dark:border-[#ffbd69]/55 backdrop-blur-xl shadow-[0_8px_22px_-8px_rgba(64,78,120,0.22),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_8px_26px_-8px_rgba(255,189,105,0.28),inset_0_1px_0_rgba(255,226,138,0.26)] will-change-transform data-[moving=true]:shadow-[0_12px_28px_-8px_rgba(82,113,220,0.34),inset_0_1.5px_2px_rgba(255,255,255,1),0_0_0_1px_rgba(147,197,253,0.45)] dark:data-[moving=true]:shadow-[0_12px_32px_-6px_rgba(255,189,105,0.42),0_0_0_1px_rgba(255,212,102,0.58)]"
         >
           <span
             className="pointer-events-none absolute inset-0 rounded-r-[18px] rounded-l-[10px] opacity-65"
@@ -886,7 +886,7 @@ function SidebarContent({
                 'linear-gradient(135deg, rgba(165,243,252,0.22) 0%, transparent 45%, rgba(196,181,253,0.22) 100%)',
             }}
           />
-          <span className="cosmic-beacon absolute right-3 top-1/2 h-[6px] w-[6px] -translate-y-1/2 rounded-full bg-[#5271dc] dark:bg-[#9b7bff] dark:shadow-[0_0_10px_2px_rgba(155,123,255,0.75)]" />
+          <span className="cosmic-beacon absolute right-3 top-1/2 h-[6px] w-[6px] -translate-y-1/2 rounded-full bg-[#5271dc] dark:bg-[#ffe28a] dark:shadow-[0_0_12px_2px_rgba(255,210,96,0.88)]" />
         </div>
 
         <div className="space-y-1">
@@ -970,7 +970,7 @@ export function Sidebar(props: SidebarProps) {
     <>
       {/* Desktop & Tablet sticky frosted Liquid Glass sidebar (overflow-visible so active tab protrudes!) */}
       <aside
-        className={`hidden md:flex sticky top-0 z-40 h-screen shrink-0 flex-col bg-white/62 dark:bg-[#10182b]/95 backdrop-blur-2xl border-r border-white/80 dark:border-[#293550] shadow-[10px_0_34px_-16px_rgba(64,78,120,0.20)] dark:shadow-[8px_0_32px_-16px_rgba(3,7,18,0.82)] transition-[width] duration-250 overflow-visible ${
+        className={`hidden md:flex sticky top-0 z-40 h-screen shrink-0 flex-col bg-white/62 dark:bg-[#10182b]/95 backdrop-blur-xl border-r border-white/80 dark:border-[#293550] shadow-[10px_0_34px_-16px_rgba(64,78,120,0.20)] dark:shadow-[8px_0_32px_-16px_rgba(3,7,18,0.82)] transition-[width] duration-200 overflow-visible ${
           props.collapsed ? 'w-[86px] min-w-[86px]' : 'w-[256px] min-w-[256px]'
         }`}
       >
@@ -1002,7 +1002,7 @@ export function Sidebar(props: SidebarProps) {
             onClick={props.onCloseMobile}
             className="absolute inset-0 bg-[#1a223f]/35 dark:bg-[#0b1020]/75 backdrop-blur-xs cursor-pointer"
           />
-          <aside className="relative z-10 flex h-full w-[280px] max-w-[84vw] flex-col bg-white/84 dark:bg-[#10182b]/96 backdrop-blur-2xl border-r border-white/85 dark:border-[#293550] shadow-2xl">
+          <aside className="relative z-10 flex h-full w-[280px] max-w-[84vw] flex-col bg-white/84 dark:bg-[#10182b]/96 backdrop-blur-xl border-r border-white/85 dark:border-[#293550] shadow-2xl">
             <SidebarContent
               activeRoute={props.activeRoute}
               onNavigate={props.onNavigate}

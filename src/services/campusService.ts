@@ -35,7 +35,9 @@ import {
   type DocumentCategory,
   type DocumentItem,
   type DocumentVisibility,
+  type EventCommitteeMember,
   type EventDivision,
+  type EventRole,
   type EventStatus,
   type Organization,
   type OrganizationBundle,
@@ -887,11 +889,51 @@ export async function loadOrganizationBundle(
       };
     });
 
+    const eventCommitteeResults = await Promise.all(
+      eventsSnap.docs.map(async (d) => {
+        try {
+          const selfSnap = await getDoc(
+            doc(db, 'organizations', orgId, 'events', d.id, 'committee', currentUid),
+          );
+          if (!selfSnap.exists()) {
+            return {
+              id: d.id,
+              divisionId: null as string | null,
+              divisionName: null as string | null,
+              eventRole: null as EventRole | null,
+            };
+          }
+          const c = selfSnap.data();
+          const role: EventRole =
+            c.eventRole === 'Event Leader'
+              ? 'Event Leader'
+              : c.eventRole === 'Event Division Coordinator'
+              ? 'Event Division Coordinator'
+              : 'Committee Member';
+          return {
+            id: d.id,
+            divisionId: typeof c.divisionId === 'string' ? c.divisionId : null,
+            divisionName: typeof c.divisionName === 'string' ? c.divisionName : null,
+            eventRole: role,
+          };
+        } catch {
+          return {
+            id: d.id,
+            divisionId: null as string | null,
+            divisionName: null as string | null,
+            eventRole: null as EventRole | null,
+          };
+        }
+      }),
+    );
+    const eventCommitteeMap = new Map(eventCommitteeResults.map((r) => [r.id, r]));
+
     const rawEvents = eventsSnap.docs.map((d) => {
       const e = d.data();
       const name = String(e.name ?? '');
       const evtTasks = tasks.filter((t) => t.contextType === 'event' && t.contextName === name);
       const leaderUid = String(e.eventLeaderUid ?? '');
+      const committeeInfo = eventCommitteeMap.get(d.id);
       return {
         id: d.id,
         organizationId: orgId,
@@ -905,7 +947,12 @@ export async function loadOrganizationBundle(
         status: (e.status as EventStatus) ?? 'upcoming',
         eventLeaderName: String(e.eventLeaderName ?? ''),
         eventLeaderUid: leaderUid,
-        currentUserEventRole: leaderUid === currentUid ? ('Event Leader' as const) : null,
+        currentUserEventRole:
+          leaderUid === currentUid
+            ? ('Event Leader' as const)
+            : (committeeInfo?.eventRole ?? null),
+        currentUserCommitteeDivisionId: committeeInfo?.divisionId ?? null,
+        currentUserCommitteeDivisionName: committeeInfo?.divisionName ?? null,
         committeeCount: Number(e.committeeCount ?? 1),
         completedTasks: evtTasks.filter((t) => t.status === 'done').length,
         totalTasks: evtTasks.length,
@@ -1188,6 +1235,32 @@ export async function updateProgramStatus(
   }
 }
 
+export async function updateProgram(
+  orgId: string,
+  programId: string,
+  input: {
+    name: string;
+    description: string;
+    period: string;
+    picName: string;
+    status: ProgramStatus;
+  },
+): Promise<void> {
+  const path = `organizations/${orgId}/programs/${programId}`;
+  try {
+    await updateDoc(doc(db, 'organizations', orgId, 'programs', programId), {
+      name: clamp(input.name, 120),
+      description: clamp(input.description, 600),
+      period: clamp(input.period, 40),
+      picName: clamp(input.picName, 120),
+      status: input.status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteProgram(orgId: string, programId: string): Promise<void> {
   const path = `organizations/${orgId}/programs/${programId}`;
   try {
@@ -1280,6 +1353,42 @@ export async function updateEventStatus(
   }
 }
 
+export async function updateEvent(
+  orgId: string,
+  eventId: string,
+  input: {
+    name: string;
+    description: string;
+    date: string;
+    endDate?: string;
+    location: string;
+    status: EventStatus;
+    programId?: string | null;
+    programName?: string | null;
+    includeProgram?: boolean;
+  },
+): Promise<void> {
+  const path = `organizations/${orgId}/events/${eventId}`;
+  const payload: Record<string, unknown> = {
+    name: clamp(input.name, 140),
+    description: clamp(input.description, 600),
+    date: clamp(input.date, 20),
+    endDate: input.endDate ? clamp(input.endDate, 20) : '',
+    location: clamp(input.location, 160),
+    status: input.status,
+    updatedAt: serverTimestamp(),
+  };
+  if (input.includeProgram) {
+    payload.programId = input.programId ? clamp(input.programId, 128) : '';
+    payload.programName = input.programName ? clamp(input.programName, 120) : '';
+  }
+  try {
+    await updateDoc(doc(db, 'organizations', orgId, 'events', eventId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function updateEventDivisions(
   orgId: string,
   eventId: string,
@@ -1302,6 +1411,126 @@ export async function updateEventDivisions(
     return cleaned;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function loadEventCommittee(
+  orgId: string,
+  eventId: string,
+): Promise<EventCommitteeMember[]> {
+  const path = `organizations/${orgId}/events/${eventId}/committee`;
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'organizations', orgId, 'events', eventId, 'committee'), limit(100)),
+    );
+    return snap.docs.map((d) => {
+      const c = d.data();
+      const role: EventRole =
+        c.eventRole === 'Event Leader'
+          ? 'Event Leader'
+          : c.eventRole === 'Event Division Coordinator'
+          ? 'Event Division Coordinator'
+          : 'Committee Member';
+      return {
+        uid: d.id,
+        organizationId: orgId,
+        eventId,
+        divisionId: String(c.divisionId ?? ''),
+        divisionName: clamp(String(c.divisionName ?? 'Division'), 80),
+        fullName: clamp(String(c.fullName ?? 'Member'), 120),
+        initials: clamp(String(c.initials ?? 'M'), 4),
+        eventRole: role,
+        joinedAt: tsToIso(c.joinedAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function joinEventDivision(
+  orgId: string,
+  eventId: string,
+  division: Pick<EventDivision, 'id' | 'name'>,
+  user: User,
+  profile: UserProfile,
+): Promise<EventCommitteeMember> {
+  const divId = division.id && SAFE_ID_RE.test(division.id) ? division.id : makeId('edv');
+  const divName = clamp(division.name, 80) || 'Division';
+  const fullName =
+    clamp(profile.fullName || user.displayName || user.email?.split('@')[0] || 'Member', 120) || 'Member';
+  const initials = clamp(profile.initials || getInitials(fullName), 4) || 'M';
+  const path = `organizations/${orgId}/events/${eventId}/committee/${user.uid}`;
+  const ref = doc(db, 'organizations', orgId, 'events', eventId, 'committee', user.uid);
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data();
+      const preservedRole: EventRole =
+        existingData.eventRole === 'Event Leader'
+          ? 'Event Leader'
+          : existingData.eventRole === 'Event Division Coordinator'
+          ? 'Event Division Coordinator'
+          : 'Committee Member';
+      await updateDoc(ref, {
+        divisionId: divId,
+        divisionName: divName,
+        fullName,
+        initials,
+        updatedAt: serverTimestamp(),
+      });
+      return {
+        uid: user.uid,
+        organizationId: orgId,
+        eventId,
+        divisionId: divId,
+        divisionName: divName,
+        fullName,
+        initials,
+        eventRole: preservedRole,
+        joinedAt: tsToIso(existingData.joinedAt),
+      };
+    }
+
+    await setDoc(ref, {
+      uid: user.uid,
+      organizationId: orgId,
+      eventId,
+      divisionId: divId,
+      divisionName: divName,
+      fullName,
+      initials,
+      eventRole: 'Committee Member',
+      joinedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      uid: user.uid,
+      organizationId: orgId,
+      eventId,
+      divisionId: divId,
+      divisionName: divName,
+      fullName,
+      initials,
+      eventRole: 'Committee Member',
+      joinedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function leaveEventDivision(
+  orgId: string,
+  eventId: string,
+  uid: string,
+): Promise<void> {
+  const path = `organizations/${orgId}/events/${eventId}/committee/${uid}`;
+  try {
+    await deleteDoc(doc(db, 'organizations', orgId, 'events', eventId, 'committee', uid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -1352,6 +1581,25 @@ export async function createAnnouncement(
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateAnnouncement(
+  orgId: string,
+  annId: string,
+  input: { title: string; summary: string; audience: string; pinned: boolean },
+): Promise<void> {
+  const path = `organizations/${orgId}/announcements/${annId}`;
+  try {
+    await updateDoc(doc(db, 'organizations', orgId, 'announcements', annId), {
+      title: clamp(input.title, 160),
+      summary: clamp(input.summary, 1200),
+      audience: clamp(input.audience || 'All Members', 80),
+      pinned: Boolean(input.pinned),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 

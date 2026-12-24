@@ -102,13 +102,34 @@ export function LiquidMeteorCursor() {
       }
     };
 
+    let lastTarget: EventTarget | null = null;
+    let lastHoverResult = false;
+    let dirtyRect: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
+
+    const expandDirty = (x: number, y: number, pad: number) => {
+      if (!dirtyRect) {
+        dirtyRect = { minX: x - pad, minY: y - pad, maxX: x + pad, maxY: y + pad };
+      } else {
+        if (x - pad < dirtyRect.minX) dirtyRect.minX = x - pad;
+        if (y - pad < dirtyRect.minY) dirtyRect.minY = y - pad;
+        if (x + pad > dirtyRect.maxX) dirtyRect.maxX = x + pad;
+        if (y + pad > dirtyRect.maxY) dirtyRect.maxY = y + pad;
+      }
+    };
+
     const isInteractive = (el: EventTarget | null): boolean => {
-      if (!(el instanceof Element)) return false;
-      return Boolean(
+      if (el === lastTarget) return lastHoverResult;
+      lastTarget = el;
+      if (!(el instanceof Element)) {
+        lastHoverResult = false;
+        return false;
+      }
+      lastHoverResult = Boolean(
         el.closest(
           'a, button, [role="button"], [role="tab"], [role="option"], [role="menuitem"], select, summary, .cursor-pointer',
         ),
       );
+      return lastHoverResult;
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -173,19 +194,28 @@ export function LiquidMeteorCursor() {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      // Crisp follow interpolation for the lightning head
-      const follow = 1 - Math.exp(-28 * dt);
+      // Crisp, near-instant follow interpolation for the lightning head
+      const follow = 1 - Math.exp(-46 * dt);
       curX += (targetX - curX) * follow;
       curY += (targetY - curY) * follow;
 
-      const sFollow = 1 - Math.exp(-18 * dt);
+      const sFollow = 1 - Math.exp(-30 * dt);
       scale += (targetScale - scale) * sFollow;
 
       // Align exact bolt tip (3px, 3px inside the 34x34 SVG) to pointer coordinate
       head.style.transform = `translate3d(${(curX - 3).toFixed(2)}px, ${(curY - 3).toFixed(2)}px, 0) scale(${scale.toFixed(3)})`;
-      head.dataset.hover = hovering ? 'true' : 'false';
+      if (head.dataset.hover !== (hovering ? 'true' : 'false')) {
+        head.dataset.hover = hovering ? 'true' : 'false';
+      }
 
-      ctx.clearRect(0, 0, width, height);
+      if (dirtyRect) {
+        const cx = Math.max(0, Math.floor(dirtyRect.minX));
+        const cy = Math.max(0, Math.floor(dirtyRect.minY));
+        const cw = Math.min(width - cx, Math.ceil(dirtyRect.maxX - cx));
+        const ch = Math.min(height - cy, Math.ceil(dirtyRect.maxY - cy));
+        if (cw > 0 && ch > 0) ctx.clearRect(cx, cy, cw, ch);
+        dirtyRect = null;
+      }
 
       // Update & draw tapered Liquid Glass blue-purple meteor tail
       for (let i = trail.length - 1; i >= 0; i--) {
@@ -207,6 +237,9 @@ export function LiquidMeteorCursor() {
           const lifeAlpha = Math.max(0, 1 - curr.age / 0.28);
           const alpha = t * lifeAlpha;
           if (alpha <= 0.01) continue;
+
+          expandDirty(prev.x + 2, prev.y + 2, 14);
+          expandDirty(curr.x + 2, curr.y + 2, 14);
 
           // Outer violet-blue glowing aura ribbon
           ctx.beginPath();
@@ -251,16 +284,23 @@ export function LiquidMeteorCursor() {
         sp.vy *= 0.92;
 
         const alpha = Math.max(0, sp.life / sp.maxLife);
-        ctx.save();
-        ctx.globalAlpha = alpha * 0.9;
-        ctx.fillStyle = sp.color;
-        ctx.shadowColor = '#7c3aed';
-        ctx.shadowBlur = 8;
+        const radius = sp.size * (0.45 + alpha * 0.55);
+        expandDirty(sp.x, sp.y, radius * 2.8 + 4);
+
+        // Lightweight concentric soft halo (avoids costly per-frame canvas shadowBlur)
+        ctx.globalAlpha = alpha * 0.28;
+        ctx.fillStyle = '#7c3aed';
         ctx.beginPath();
-        ctx.arc(sp.x, sp.y, sp.size * (0.45 + alpha * 0.55), 0, Math.PI * 2);
+        ctx.arc(sp.x, sp.y, radius * 2.4, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
+
+        ctx.globalAlpha = alpha * 0.92;
+        ctx.fillStyle = sp.color;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, radius, 0, Math.PI * 2);
+        ctx.fill();
       }
+      ctx.globalAlpha = 1;
 
       const needsMore =
         trail.length > 0 ||
@@ -302,7 +342,7 @@ export function LiquidMeteorCursor() {
           transformOrigin: '3px 3px',
           transition: 'opacity 180ms ease',
         }}
-        className="fixed left-0 top-0 pointer-events-none will-change-transform data-[hover=true]:[filter:drop-shadow(0_0_12px_rgba(124,58,237,0.85))_drop-shadow(0_0_22px_rgba(96,165,250,0.65))]"
+        className="fixed left-0 top-0 pointer-events-none will-change-transform"
       >
         {/* Liquid Glass blue-purple lightning meteor bolt shard pointing to (3,3) */}
         <svg

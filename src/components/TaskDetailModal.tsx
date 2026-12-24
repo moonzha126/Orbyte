@@ -1,17 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, FolderKanban, Trash2, User, X } from 'lucide-react';
+import { AlertCircle, Calendar, FolderKanban, Trash2, User, X } from 'lucide-react';
 import { Button } from './ui/Button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
-import { PriorityBadge, TaskStatusBadge } from './ui/Badge';
-import { Select } from './ui/Input';
+import { Badge, PriorityBadge, TaskStatusBadge } from './ui/Badge';
+import { Input, Select, Textarea } from './ui/Input';
 import { formatShortDate } from '../data/mockData';
 import type { TaskItem, TaskPriority, TaskStatus } from '../types/campus';
+
+export interface TaskUpdatePayload {
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  description?: string;
+  dueDate?: string;
+}
 
 export interface TaskDetailModalProps {
   task: TaskItem | null;
   canManage?: boolean;
   currentUid?: string;
-  onUpdateTask?: (taskId: string, updates: { status?: TaskStatus; priority?: TaskPriority }) => Promise<void>;
+  onUpdateTask?: (taskId: string, updates: TaskUpdatePayload) => Promise<void>;
   onDeleteTask?: (taskId: string) => Promise<void>;
   onClose: () => void;
 }
@@ -26,6 +33,8 @@ export function TaskDetailModal({
 }: TaskDetailModalProps) {
   const [status, setStatus] = useState<TaskStatus>('todo');
   const [priority, setPriority] = useState<TaskPriority>('medium');
+  const [description, setDescription] = useState('');
+  const [dueDate, setDueDate] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +43,8 @@ export function TaskDetailModal({
     if (task) {
       setStatus(task.status);
       setPriority(task.priority);
+      setDescription(task.description);
+      setDueDate(task.dueDate);
       setConfirmDeleteOpen(false);
       setError(null);
     }
@@ -54,19 +65,34 @@ export function TaskDetailModal({
     Boolean(currentUid) && (task.createdBy === currentUid || task.picUid === currentUid);
   const isTerminalDone = task.status === 'done';
   const canEditStatus = Boolean(onUpdateTask) && (canManage || !isTerminalDone);
-  const canEditPriority = Boolean(onUpdateTask) && (canManage || (!isTerminalDone && isCreatorOrPic));
+  const canEditDetails = Boolean(onUpdateTask) && (canManage || (!isTerminalDone && isCreatorOrPic));
   const canDelete = Boolean(onDeleteTask) && (canManage || task.createdBy === currentUid);
 
-  const hasChanges = status !== task.status || priority !== task.priority;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const isOverdue = task.status !== 'done' && Boolean(task.dueDate) && task.dueDate < todayIso;
+
+  const hasChanges =
+    status !== task.status ||
+    (canEditDetails && priority !== task.priority) ||
+    (canEditDetails && description.trim() !== task.description.trim()) ||
+    (canEditDetails && dueDate !== task.dueDate);
 
   const handleSave = async () => {
     if (!onUpdateTask || !hasChanges) return;
+    if (canEditDetails && !dueDate) {
+      setError('Please select a valid due date.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      const updates: { status?: TaskStatus; priority?: TaskPriority } = {};
+      const updates: TaskUpdatePayload = {};
       if (status !== task.status) updates.status = status;
-      if (priority !== task.priority && canEditPriority) updates.priority = priority;
+      if (canEditDetails && priority !== task.priority) updates.priority = priority;
+      if (canEditDetails && description.trim() !== task.description.trim()) {
+        updates.description = description.trim();
+      }
+      if (canEditDetails && dueDate !== task.dueDate) updates.dueDate = dueDate;
       await onUpdateTask(task.id, updates);
       onClose();
     } catch (err) {
@@ -112,7 +138,7 @@ export function TaskDetailModal({
         className="absolute inset-0 bg-[#191720]/65 dark:bg-[#0b1020]/78 backdrop-blur-xs cursor-pointer"
       />
 
-      <div className="relative z-10 w-full max-w-lg overflow-hidden rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] dark:bg-[#131b30]/96 text-[var(--text-primary)] shadow-[var(--shadow-card)]">
+      <div className="relative z-10 w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] dark:bg-[#131b30]/96 text-[var(--text-primary)] shadow-[var(--shadow-card)]">
         <div className="retro-checker-bar h-2 w-full" aria-hidden="true" />
 
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-5">
@@ -120,6 +146,11 @@ export function TaskDetailModal({
             <div className="flex flex-wrap items-center gap-2">
               <TaskStatusBadge status={task.status} />
               <PriorityBadge priority={task.priority} />
+              {isOverdue ? (
+                <Badge tone="pink" icon={<AlertCircle className="h-3 w-3" />}>
+                  Overdue
+                </Badge>
+              ) : null}
             </div>
             <h2
               id="task-detail-title"
@@ -139,9 +170,19 @@ export function TaskDetailModal({
         </div>
 
         <div className="space-y-5 px-6 py-5">
-          <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-            {task.description}
-          </p>
+          {canEditDetails ? (
+            <Textarea
+              label="Description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Add clear deliverable details..."
+              className="min-h-[82px]"
+            />
+          ) : (
+            <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+              {task.description || 'No description provided.'}
+            </p>
+          )}
 
           <dl className="grid grid-cols-1 gap-4 border-y border-[var(--border-subtle)] py-4 sm:grid-cols-2">
             <div className="space-y-1">
@@ -162,7 +203,11 @@ export function TaskDetailModal({
                 <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
                 Due Date
               </dt>
-              <dd className="font-mono text-sm font-medium tabular-nums text-[var(--text-primary)]">
+              <dd
+                className={`font-mono text-sm font-medium tabular-nums ${
+                  isOverdue ? 'text-[var(--status-high-text)]' : 'text-[var(--text-primary)]'
+                }`}
+              >
                 {formatShortDate(task.dueDate)}
               </dd>
             </div>
@@ -182,29 +227,39 @@ export function TaskDetailModal({
           </dl>
 
           {canEditStatus ? (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Select
-                label="Status"
-                value={status}
-                onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                options={[
-                  { value: 'todo', label: 'To Do' },
-                  { value: 'in_progress', label: 'In Progress' },
-                  { value: 'in_review', label: 'In Review' },
-                  { value: 'done', label: 'Done' },
-                ]}
-              />
-              <Select
-                label="Priority"
-                value={priority}
-                disabled={!canEditPriority}
-                onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                options={[
-                  { value: 'low', label: 'Low' },
-                  { value: 'medium', label: 'Medium' },
-                  { value: 'high', label: 'High' },
-                ]}
-              />
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Select
+                  label="Status"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as TaskStatus)}
+                  options={[
+                    { value: 'todo', label: 'To Do' },
+                    { value: 'in_progress', label: 'In Progress' },
+                    { value: 'in_review', label: 'In Review' },
+                    { value: 'done', label: 'Done' },
+                  ]}
+                />
+                <Select
+                  label="Priority"
+                  value={priority}
+                  disabled={!canEditDetails}
+                  onChange={(e) => setPriority(e.target.value as TaskPriority)}
+                  options={[
+                    { value: 'low', label: 'Low' },
+                    { value: 'medium', label: 'Medium' },
+                    { value: 'high', label: 'High' },
+                  ]}
+                />
+              </div>
+              {canEditDetails ? (
+                <Input
+                  label="Update Due Date"
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                />
+              ) : null}
             </div>
           ) : (
             <p className="text-xs text-[var(--text-muted)]">

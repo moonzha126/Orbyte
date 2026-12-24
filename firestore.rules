@@ -308,6 +308,21 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidEventCommitteeMember(data, orgId, eventId, memberUid) {
+      return data.keys().hasAll(['uid', 'organizationId', 'eventId', 'divisionId', 'divisionName', 'fullName', 'initials', 'eventRole', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'organizationId', 'eventId', 'divisionId', 'divisionName', 'fullName', 'initials', 'eventRole', 'joinedAt', 'updatedAt']) &&
+        data.uid is string && data.uid == memberUid && isValidId(data.uid) &&
+        data.organizationId is string && data.organizationId == orgId && isValidId(data.organizationId) &&
+        data.eventId is string && data.eventId == eventId && isValidId(data.eventId) &&
+        data.divisionId is string && isValidId(data.divisionId) &&
+        data.divisionName is string && data.divisionName.size() >= 1 && data.divisionName.size() <= 80 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 4 &&
+        data.eventRole in ['Event Leader', 'Event Division Coordinator', 'Committee Member'] &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidTaskItem(data, orgId, taskId) {
       return data.keys().hasAll(['id', 'organizationId', 'title', 'description', 'picUid', 'picName', 'picInitials', 'priority', 'status', 'dueDate', 'contextType', 'contextName', 'divisionName', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['id', 'organizationId', 'title', 'description', 'picUid', 'picName', 'picInitials', 'priority', 'status', 'dueDate', 'contextType', 'contextName', 'divisionName', 'createdBy', 'createdAt', 'updatedAt']) &&
@@ -817,6 +832,48 @@ service cloud.firestore {
             isAdmin()
           );
         allow delete: if isValidId(orgId) && isValidId(eventId) && (isOrgManager(orgId) || existing().createdBy == request.auth.uid || isAdmin());
+
+        // ---------- Event Committee Members (Self-Join Division Registration) ----------
+        match /committee/{memberUid} {
+          allow get: if isValidId(orgId) && isValidId(eventId) && isValidId(memberUid) && (
+            isOrgMember(orgId) || isOwner(memberUid) || isAdmin()
+          );
+          allow list: if isOrgMember(orgId) || isAdmin();
+          allow create: if isVerifiedSignedIn() &&
+            isValidId(orgId) &&
+            isValidId(eventId) &&
+            isValidId(memberUid) &&
+            isValidEventCommitteeMember(incoming(), orgId, eventId, memberUid) &&
+            incoming().joinedAt == request.time &&
+            incoming().updatedAt == request.time &&
+            exists(/databases/$(database)/documents/organizations/$(orgId)/events/$(eventId)) &&
+            (
+              // Any verified org member can join as Committee Member for themselves
+              (isOrgMember(orgId) && memberUid == request.auth.uid && incoming().eventRole == 'Committee Member') ||
+              isOrgManager(orgId) ||
+              isAdmin()
+            );
+          allow update: if isValidId(orgId) &&
+            isValidId(eventId) &&
+            isValidId(memberUid) &&
+            isValidEventCommitteeMember(incoming(), orgId, eventId, memberUid) &&
+            incoming().uid == existing().uid &&
+            incoming().organizationId == existing().organizationId &&
+            incoming().eventId == existing().eventId &&
+            incoming().joinedAt == existing().joinedAt &&
+            incoming().updatedAt == request.time &&
+            (
+              // Tier 1: Manager / Admin can adjust committee division or role
+              ((isOrgManager(orgId) || isAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly(['divisionId', 'divisionName', 'eventRole', 'fullName', 'initials', 'updatedAt'])) ||
+              // Tier 2: Member can switch their own event division or display info without escalating eventRole
+              (isOrgMember(orgId) && isOwner(memberUid) && incoming().diff(existing()).affectedKeys().hasOnly(['divisionId', 'divisionName', 'fullName', 'initials', 'updatedAt']))
+            );
+          allow delete: if isValidId(orgId) && isValidId(eventId) && isValidId(memberUid) && (
+            isOrgManager(orgId) ||
+            (isOrgMember(orgId) && isOwner(memberUid)) ||
+            isAdmin()
+          );
+        }
       }
 
       // ---------- Tasks ----------

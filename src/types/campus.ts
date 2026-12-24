@@ -185,6 +185,18 @@ export interface EventMember {
   eventDivision: string;
 }
 
+export interface EventCommitteeMember {
+  uid: string;
+  organizationId: string;
+  eventId: string;
+  divisionId: string;
+  divisionName: string;
+  fullName: string;
+  initials: string;
+  eventRole: EventRole;
+  joinedAt: string;
+}
+
 export interface CampusEvent {
   id: string;
   organizationId: string;
@@ -199,6 +211,8 @@ export interface CampusEvent {
   eventLeaderName: string;
   eventLeaderUid: string;
   currentUserEventRole: EventRole | null;
+  currentUserCommitteeDivisionId?: string | null;
+  currentUserCommitteeDivisionName?: string | null;
   committeeCount: number;
   completedTasks: number;
   totalTasks: number;
