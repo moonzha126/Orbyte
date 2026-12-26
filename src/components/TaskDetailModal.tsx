@@ -4,7 +4,8 @@ import { Button } from './ui/Button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Badge, PriorityBadge, TaskStatusBadge } from './ui/Badge';
 import { Input, Select, Textarea } from './ui/Input';
-import { formatShortDate } from '../data/mockData';
+import { useLanguage } from '../context/LanguageContext';
+import { getTaskAssigneeUid, isTaskOverdue } from '../lib/dateAndRelations';
 import type { TaskItem, TaskPriority, TaskStatus } from '../types/campus';
 
 export interface TaskUpdatePayload {
@@ -17,6 +18,7 @@ export interface TaskUpdatePayload {
 export interface TaskDetailModalProps {
   task: TaskItem | null;
   canManage?: boolean;
+  canEditScoped?: boolean;
   currentUid?: string;
   onUpdateTask?: (taskId: string, updates: TaskUpdatePayload) => Promise<void>;
   onDeleteTask?: (taskId: string) => Promise<void>;
@@ -26,11 +28,13 @@ export interface TaskDetailModalProps {
 export function TaskDetailModal({
   task,
   canManage = false,
+  canEditScoped = false,
   currentUid,
   onUpdateTask,
   onDeleteTask,
   onClose,
 }: TaskDetailModalProps) {
+  const { dict, fmt, translateStatus, translatePriority, formatShortDate } = useLanguage();
   const [status, setStatus] = useState<TaskStatus>('todo');
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [description, setDescription] = useState('');
@@ -61,15 +65,14 @@ export function TaskDetailModal({
 
   if (!task) return null;
 
-  const isCreatorOrPic =
-    Boolean(currentUid) && (task.createdBy === currentUid || task.picUid === currentUid);
+  const isPic = Boolean(currentUid) && getTaskAssigneeUid(task) === currentUid;
   const isTerminalDone = task.status === 'done';
-  const canEditStatus = Boolean(onUpdateTask) && (canManage || !isTerminalDone);
-  const canEditDetails = Boolean(onUpdateTask) && (canManage || (!isTerminalDone && isCreatorOrPic));
-  const canDelete = Boolean(onDeleteTask) && (canManage || task.createdBy === currentUid);
+  const hasScopedWrite = canManage || canEditScoped;
+  const canEditStatus = Boolean(onUpdateTask) && (hasScopedWrite || (!isTerminalDone && isPic));
+  const canEditDetails = Boolean(onUpdateTask) && (hasScopedWrite || (!isTerminalDone && isPic));
+  const canDelete = Boolean(onDeleteTask) && hasScopedWrite;
 
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const isOverdue = task.status !== 'done' && Boolean(task.dueDate) && task.dueDate < todayIso;
+  const isOverdue = isTaskOverdue(task);
 
   const hasChanges =
     status !== task.status ||
@@ -80,7 +83,7 @@ export function TaskDetailModal({
   const handleSave = async () => {
     if (!onUpdateTask || !hasChanges) return;
     if (canEditDetails && !dueDate) {
-      setError('Please select a valid due date.');
+      setError(dict.tasks.validDueDateError);
       return;
     }
     setSaving(true);
@@ -96,7 +99,7 @@ export function TaskDetailModal({
       await onUpdateTask(task.id, updates);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save task updates.');
+      setError(err instanceof Error ? err.message : dict.tasks.saveError);
     } finally {
       setSaving(false);
     }
@@ -111,7 +114,7 @@ export function TaskDetailModal({
       setConfirmDeleteOpen(false);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to delete task.');
+      setError(err instanceof Error ? err.message : dict.tasks.deleteError);
     } finally {
       setSaving(false);
     }
@@ -119,10 +122,10 @@ export function TaskDetailModal({
 
   const contextLabel =
     task.contextType === 'event'
-      ? 'Event'
+      ? dict.common.event
       : task.contextType === 'program'
-      ? 'Program'
-      : 'Organization';
+      ? dict.common.program
+      : dict.common.organization;
 
   return (
     <div
@@ -133,7 +136,7 @@ export function TaskDetailModal({
     >
       <button
         type="button"
-        aria-label="Close task detail"
+        aria-label={dict.common.close}
         onClick={onClose}
         className="absolute inset-0 bg-[#191720]/65 dark:bg-[#0b1020]/78 backdrop-blur-xs cursor-pointer"
       />
@@ -148,7 +151,7 @@ export function TaskDetailModal({
               <PriorityBadge priority={task.priority} />
               {isOverdue ? (
                 <Badge tone="pink" icon={<AlertCircle className="h-3 w-3" />}>
-                  Overdue
+                  {dict.common.overdue}
                 </Badge>
               ) : null}
             </div>
@@ -162,7 +165,7 @@ export function TaskDetailModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close dialog"
+            aria-label={dict.common.close}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -172,15 +175,15 @@ export function TaskDetailModal({
         <div className="space-y-5 px-6 py-5">
           {canEditDetails ? (
             <Textarea
-              label="Description"
+              label={dict.tasks.taskDescription}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Add clear deliverable details..."
+              placeholder={dict.tasks.addDetailsPlaceholder}
               className="min-h-[82px]"
             />
           ) : (
             <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-              {task.description || 'No description provided.'}
+              {task.description || dict.tasks.noDescription}
             </p>
           )}
 
@@ -188,10 +191,10 @@ export function TaskDetailModal({
             <div className="space-y-1">
               <dt className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
                 <User className="h-3.5 w-3.5" aria-hidden="true" />
-                Primary PIC
+                {dict.tasks.primaryPic}
               </dt>
               <dd className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] border border-[#25232b] bg-[#ffd447] font-mono text-[10px] font-bold text-[#25232b] dark:border-[#ffbd69]/45 dark:bg-[#ffbd69]/18 dark:text-[#ffbd69]">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] border border-[#25232b] bg-[#ffd447] font-mono text-[10px] font-bold text-[#25232b] dark:border-[#ffe44d]/65 dark:bg-[#ffe44d]/20 dark:text-[#ffef66]">
                   {task.picInitials}
                 </span>
                 <span>{task.picName}</span>
@@ -201,7 +204,7 @@ export function TaskDetailModal({
             <div className="space-y-1">
               <dt className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
                 <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                Due Date
+                {dict.common.dueDate}
               </dt>
               <dd
                 className={`font-mono text-sm font-medium tabular-nums ${
@@ -215,7 +218,7 @@ export function TaskDetailModal({
             <div className="space-y-1 sm:col-span-2">
               <dt className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
                 <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
-                Parent Context ({contextLabel})
+                {fmt(dict.tasks.parentContext, { context: contextLabel })}
               </dt>
               <dd className="text-sm font-medium text-[var(--text-primary)]">
                 {task.contextName}{' '}
@@ -230,31 +233,31 @@ export function TaskDetailModal({
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Select
-                  label="Status"
+                  label={dict.common.status}
                   value={status}
                   onChange={(e) => setStatus(e.target.value as TaskStatus)}
                   options={[
-                    { value: 'todo', label: 'To Do' },
-                    { value: 'in_progress', label: 'In Progress' },
-                    { value: 'in_review', label: 'In Review' },
-                    { value: 'done', label: 'Done' },
+                    { value: 'todo', label: translateStatus('todo') },
+                    { value: 'in_progress', label: translateStatus('in_progress') },
+                    { value: 'in_review', label: translateStatus('in_review') },
+                    { value: 'done', label: translateStatus('done') },
                   ]}
                 />
                 <Select
-                  label="Priority"
+                  label={dict.common.priority}
                   value={priority}
                   disabled={!canEditDetails}
                   onChange={(e) => setPriority(e.target.value as TaskPriority)}
                   options={[
-                    { value: 'low', label: 'Low' },
-                    { value: 'medium', label: 'Medium' },
-                    { value: 'high', label: 'High' },
+                    { value: 'low', label: translatePriority('low') },
+                    { value: 'medium', label: translatePriority('medium') },
+                    { value: 'high', label: translatePriority('high') },
                   ]}
                 />
               </div>
               {canEditDetails ? (
                 <Input
-                  label="Update Due Date"
+                  label={dict.tasks.updateDueDate}
                   type="date"
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
@@ -263,7 +266,7 @@ export function TaskDetailModal({
             </div>
           ) : (
             <p className="text-xs text-[var(--text-muted)]">
-              This task is marked Done. Only organization managers can reopen or edit completed tasks.
+              {dict.tasks.doneLockedNote}
             </p>
           )}
 
@@ -282,13 +285,13 @@ export function TaskDetailModal({
             {canDelete ? (
               <Button variant="ghost" size="sm" disabled={saving} onClick={() => setConfirmDeleteOpen(true)}>
                 <Trash2 className="h-3.5 w-3.5 text-[var(--status-high-text)]" />
-                <span className="text-[var(--status-high-text)]">Delete</span>
+                <span className="text-[var(--status-high-text)]">{dict.common.delete}</span>
               </Button>
             ) : null}
           </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={onClose}>
-              Close
+              {dict.common.close}
             </Button>
             {canEditStatus ? (
               <Button
@@ -297,7 +300,7 @@ export function TaskDetailModal({
                 disabled={saving || !hasChanges}
                 onClick={() => void handleSave()}
               >
-                {saving ? 'Saving...' : 'Save Changes'}
+                {saving ? dict.common.saving : dict.common.saveChanges}
               </Button>
             ) : null}
           </div>
@@ -306,9 +309,9 @@ export function TaskDetailModal({
 
       <ConfirmDialog
         open={confirmDeleteOpen}
-        title="Delete Task?"
-        description={`"${task.title}" will be permanently removed from this workspace. This action cannot be undone.`}
-        confirmLabel="Delete Task"
+        title={dict.tasks.deleteTaskTitle}
+        description={fmt(dict.tasks.deleteTaskDesc, { title: task.title })}
+        confirmLabel={dict.tasks.deleteTaskBtn}
         tone="danger"
         busy={saving}
         error={error}

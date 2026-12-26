@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Calendar, FileText, Layers, CheckSquare, Orbit } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 
 export type OrbitFocusId = 'all' | 'divisions' | 'events' | 'documents' | 'tasks';
 
@@ -64,12 +65,54 @@ const COSMIC_EMBERS = [
 ];
 
 export function OrbitalHeroVisual() {
+  const { language } = useLanguage();
+  const isId = language === 'id';
   const stageRef = useRef<HTMLDivElement>(null);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, px: 50, py: 50 });
   const [activeOrbit, setActiveOrbit] = useState<OrbitFocusId>('all');
   const [imageError, setImageError] = useState(false);
 
-  const currentLayer = ORBIT_LAYERS.find((item) => item.id === activeOrbit) ?? ORBIT_LAYERS[0];
+  const layers: OrbitLayerInfo[] = isId
+    ? [
+        {
+          id: 'all',
+          label: 'Semua Orbit',
+          summary: 'Setiap divisi, acara, jadwal, dan berkas terhubung dalam satu inti organisasi.',
+          accent: '#ffd447',
+          icon: <Orbit className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'divisions',
+          label: 'Divisi',
+          summary: 'Ruang berkode akses sehingga hanya anggota terverifikasi yang dapat membaca catatan dan daftar anggota.',
+          accent: '#a78bfa',
+          icon: <Layers className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'events',
+          label: 'Acara',
+          summary: 'Rencanakan program organisasi dan acara multi-hari di kalender bulanan berkode warna.',
+          accent: '#ff8fab',
+          icon: <Calendar className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'documents',
+          label: 'Dokumen',
+          summary: 'Drive bersama terpusat dengan unggahan terverifikasi token dan pratinjau bersih.',
+          accent: '#5eead4',
+          icon: <FileText className="h-3.5 w-3.5" />,
+        },
+        {
+          id: 'tasks',
+          label: 'Tugas',
+          summary: 'Satu penanggung jawab jelas per tugas, tersinkronisasi langsung di setiap perangkat anggota.',
+          accent: '#fb923c',
+          icon: <CheckSquare className="h-3.5 w-3.5" />,
+        },
+      ]
+    : ORBIT_LAYERS;
+
+  const currentLayer = layers.find((item) => item.id === activeOrbit) ?? layers[0];
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = stageRef.current?.getBoundingClientRect();
@@ -101,21 +144,21 @@ export function OrbitalHeroVisual() {
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         className="relative mx-auto w-full max-w-[1040px] aspect-[16/10] sm:aspect-[16/9] overflow-hidden rounded-[24px] select-none"
-        style={{ perspective: '1400px' }}
+        style={{ perspective: '1400px', contain: 'layout paint' }}
       >
-        {/* Deep ambient aura responding smoothly to active orbit & breathing slowly */}
+        {/* Deep ambient aura using smooth radial falloff (avoids expensive 86px live blur during scroll) */}
         <div
           aria-hidden="true"
-          className="orbyte-aura-glow pointer-events-none absolute left-1/2 top-1/2 h-[78%] w-[78%] rounded-full blur-[86px] transition-colors duration-500"
+          className="orbyte-aura-glow pointer-events-none absolute left-1/2 top-1/2 h-[88%] w-[88%] rounded-full transition-colors duration-500"
           style={{
             background:
               activeOrbit === 'documents'
-                ? 'radial-gradient(circle, rgba(94,234,212,0.32) 0%, rgba(79,70,229,0.28) 45%, transparent 74%)'
+                ? 'radial-gradient(circle, rgba(94,234,212,0.22) 0%, rgba(79,70,229,0.16) 40%, transparent 72%)'
                 : activeOrbit === 'events'
-                ? 'radial-gradient(circle, rgba(255,143,171,0.34) 0%, rgba(91,33,182,0.3) 45%, transparent 74%)'
+                ? 'radial-gradient(circle, rgba(255,143,171,0.24) 0%, rgba(91,33,182,0.18) 40%, transparent 72%)'
                 : activeOrbit === 'tasks'
-                ? 'radial-gradient(circle, rgba(251,146,60,0.36) 0%, rgba(67,56,202,0.3) 45%, transparent 74%)'
-                : 'radial-gradient(circle, rgba(124,58,237,0.42) 0%, rgba(49,46,129,0.36) 46%, transparent 76%)',
+                ? 'radial-gradient(circle, rgba(251,146,60,0.24) 0%, rgba(67,56,202,0.18) 40%, transparent 72%)'
+                : 'radial-gradient(circle, rgba(124,58,237,0.28) 0%, rgba(49,46,129,0.22) 42%, transparent 74%)',
           }}
         />
 
@@ -141,7 +184,11 @@ export function OrbitalHeroVisual() {
             <div className="orbyte-radial-mask absolute inset-0 flex items-center justify-center overflow-hidden">
               <img
                 src={ORBIT_ARTWORK_SRC}
-                alt="Orbyte celestial orbital rings surrounding a glowing central star"
+                alt={
+                  isId
+                    ? 'Cincin orbit langit Orbyte yang mengelilingi bintang pusat bercahaya'
+                    : 'Orbyte celestial orbital rings surrounding a glowing central star'
+                }
                 referrerPolicy="no-referrer"
                 onError={() => setImageError(true)}
                 className="orbyte-artwork-motion h-full w-full object-cover object-center opacity-95"
@@ -326,10 +373,10 @@ export function OrbitalHeroVisual() {
       <div className="mx-auto flex max-w-2xl flex-col items-center gap-3 text-center">
         <div
           role="tablist"
-          aria-label="Highlight an Orbyte workspace orbit"
+          aria-label={isId ? 'Sorot orbit ruang kerja Orbyte' : 'Highlight an Orbyte workspace orbit'}
           className="flex flex-wrap items-center justify-center gap-1 rounded-xl border border-white/[0.1] bg-white/[0.04] p-1 backdrop-blur-md"
         >
-          {ORBIT_LAYERS.map((layer) => {
+          {layers.map((layer) => {
             const selected = activeOrbit === layer.id;
             return (
               <button

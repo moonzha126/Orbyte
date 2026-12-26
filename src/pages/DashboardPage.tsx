@@ -3,9 +3,11 @@ import {
   AlertCircle,
   ArrowRight,
   ArrowUpRight,
+  AudioLines,
   Calendar,
   CalendarDays,
   CheckSquare,
+  ChevronDown,
   FolderKanban,
   Layers,
   Megaphone,
@@ -27,7 +29,16 @@ import {
 import { SearchInput } from '../components/ui/Input';
 import { EmptyState } from '../components/ui/EmptyState';
 import { TaskDetailModal } from '../components/TaskDetailModal';
-import { formatDayMonth, formatShortDate } from '../data/mockData';
+import { formatDayMonth } from '../data/mockData';
+import { useLanguage } from '../context/LanguageContext';
+import { useFirebase } from '../context/FirebaseContext';
+import {
+  getLocalDateIso,
+  isTaskOverdue,
+  matchesTaskDivision,
+  matchesTaskEvent,
+  matchesTaskProgram,
+} from '../lib/dateAndRelations';
 import {
   isManagerRole,
   type AnnouncementItem,
@@ -42,12 +53,12 @@ import {
   type TaskStatus,
 } from '../types/campus';
 
-const STATUS_FILTERS: { id: TaskStatus | 'all'; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'todo', label: 'To Do' },
-  { id: 'in_progress', label: 'In Progress' },
-  { id: 'in_review', label: 'Review' },
-  { id: 'done', label: 'Done' },
+const STATUS_FILTER_IDS: (TaskStatus | 'all')[] = [
+  'all',
+  'todo',
+  'in_progress',
+  'in_review',
+  'done',
 ];
 
 export interface DashboardPageProps {
@@ -89,15 +100,19 @@ const BAR_PALETTES = [
  * Driven strictly by real division workloads or task status buckets.
  */
 function WorkloadColumnsChart({ data }: { data: ChartPoint[] }) {
+  const { language } = useLanguage();
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const maxTotal = Math.max(1, ...data.map((d) => d.primary));
-  const active = hoveredIdx !== null ? data[hoveredIdx] : null;
+  const activeIdx = hoveredIdx ?? selectedIdx;
+  const active = activeIdx !== null ? data[activeIdx] : null;
+  const isId = language === 'id';
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2 min-h-[18px]">
         <span className="text-[11px] text-[var(--text-muted)]">
-          Completed vs total tasks
+          {isId ? 'Ketuk batang untuk detail · Selesai vs total' : 'Tap a bar for detail · Completed vs total'}
         </span>
         {active ? (
           <span className="font-mono text-[10px] font-semibold text-[var(--text-primary)] tabular-nums truncate">
@@ -111,15 +126,26 @@ function WorkloadColumnsChart({ data }: { data: ChartPoint[] }) {
           const palette = BAR_PALETTES[idx % BAR_PALETTES.length];
           const totalPct = item.primary === 0 ? 12 : Math.max(18, Math.round((item.primary / maxTotal) * 100));
           const donePctOfBar = item.primary === 0 ? 0 : Math.round((item.secondary / item.primary) * 100);
+          const isActive = activeIdx === idx;
           return (
-            <div
+            <button
               key={item.label}
+              type="button"
+              aria-pressed={selectedIdx === idx}
+              aria-label={`${item.fullLabel}: ${item.secondary}/${item.primary} ${isId ? 'selesai' : 'done'}`}
               onMouseEnter={() => setHoveredIdx(idx)}
               onMouseLeave={() => setHoveredIdx(null)}
-              className="flex h-full flex-col items-center justify-end gap-1.5 group cursor-pointer"
-              title={`${item.fullLabel}: ${item.secondary}/${item.primary} done`}
+              onClick={() => setSelectedIdx((prev) => (prev === idx ? null : idx))}
+              className="flex h-full flex-col items-center justify-end gap-1.5 group cursor-pointer rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
+              title={`${item.fullLabel}: ${item.secondary}/${item.primary} ${isId ? 'selesai' : 'done'}`}
             >
-              <div className="relative flex w-full max-w-[44px] flex-1 items-end overflow-hidden rounded-[10px] bg-white/35 dark:bg-white/[0.05] border border-white/60 dark:border-white/[0.08]">
+              <div
+                className={`relative flex w-full max-w-[44px] flex-1 items-end overflow-hidden rounded-[10px] bg-white/35 dark:bg-white/[0.05] border transition-colors ${
+                  isActive
+                    ? 'border-[var(--brand-primary)]/70 dark:border-[#ffd84d]/75'
+                    : 'border-white/60 dark:border-white/[0.08]'
+                }`}
+              >
                 <div
                   className="relative w-full rounded-[9px] transition-all duration-300 group-hover:brightness-105 overflow-hidden"
                   style={{
@@ -136,10 +162,14 @@ function WorkloadColumnsChart({ data }: { data: ChartPoint[] }) {
                   />
                 </div>
               </div>
-              <span className="font-mono text-[10px] text-[var(--text-muted)] truncate max-w-full">
+              <span
+                className={`font-mono text-[10px] truncate max-w-full transition-colors ${
+                  isActive ? 'font-semibold text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+                }`}
+              >
                 {item.label}
               </span>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -162,13 +192,46 @@ export function DashboardPage({
   onUpdateTask,
   onDeleteTask,
 }: DashboardPageProps) {
+  const { language, dict, fmt, translateRole, translateStatus, translateCategory, formatShortDate } = useLanguage();
+  const { viewMode, setViewMode } = useFirebase();
+  const isId = language === 'id';
   const isManager = isManagerRole(organization.currentUserRole);
-  const isMemberView = !isManager;
+  const isMemberView = !isManager || viewMode === 'member';
 
   const [statusFilter, setStatusFilter] = useState<TaskStatus | 'all'>('all');
   const [taskScope, setTaskScope] = useState<'all' | 'mine'>(isMemberView ? 'mine' : 'all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTask, setSelectedTask] = useState<TaskItem | null>(null);
+  const [mobileCollapsed, setMobileCollapsed] = useState<
+    Record<'involvement' | 'tasks' | 'announcements', boolean>
+  >(() => {
+    try {
+      const raw = window.localStorage.getItem('orbyte_dash_collapsed_mobile');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<Record<'involvement' | 'tasks' | 'announcements', boolean>>;
+        return {
+          involvement: Boolean(parsed.involvement),
+          tasks: Boolean(parsed.tasks),
+          announcements: Boolean(parsed.announcements),
+        };
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return { involvement: false, tasks: false, announcements: false };
+  });
+
+  const toggleMobileSection = (key: 'involvement' | 'tasks' | 'announcements') => {
+    setMobileCollapsed((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        window.localStorage.setItem('orbyte_dash_collapsed_mobile', JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     setTaskScope(isMemberView ? 'mine' : 'all');
@@ -214,7 +277,7 @@ export function DashboardPage({
 
     for (const evt of events) {
       const hasAssignedTask = tasks.some(
-        (t) => t.isAssignedToCurrentUser && t.contextType === 'event' && t.contextName === evt.name,
+        (t) => t.isAssignedToCurrentUser && matchesTaskEvent(t, evt, events),
       );
       const inEventDivision = evt.eventDivisions.some(
         (ed) =>
@@ -223,24 +286,24 @@ export function DashboardPage({
       );
 
       if (evt.eventLeaderUid === currentUid) {
-        results.push({ event: evt, roleLabel: 'Event Leader', tone: 'yellow' });
+        results.push({ event: evt, roleLabel: translateRole('Event Leader'), tone: 'yellow' });
       } else if (evt.currentUserCommitteeDivisionName) {
         results.push({
           event: evt,
-          roleLabel: `Panitia · ${evt.currentUserCommitteeDivisionName}`,
+          roleLabel: fmt(dict.dashboard.committeeBadge, { division: evt.currentUserCommitteeDivisionName }),
           tone: 'mint',
         });
       } else if (hasAssignedTask) {
-        results.push({ event: evt, roleLabel: 'Task PIC', tone: 'blue' });
+        results.push({ event: evt, roleLabel: isId ? 'PIC Tugas' : 'Task PIC', tone: 'blue' });
       } else if (inEventDivision) {
-        results.push({ event: evt, roleLabel: 'Committee Division', tone: 'violet' });
+        results.push({ event: evt, roleLabel: isId ? 'Divisi Panitia' : 'Committee Division', tone: 'violet' });
       } else if (evt.createdBy === currentUid) {
-        results.push({ event: evt, roleLabel: 'Event Coordinator', tone: 'mint' });
+        results.push({ event: evt, roleLabel: isId ? 'Koordinator Acara' : 'Event Coordinator', tone: 'mint' });
       }
     }
 
     return results.sort((a, b) => a.event.date.localeCompare(b.event.date));
-  }, [events, tasks, myDivisions, profileDivisionFallback, currentUid, currentNameLower]);
+  }, [events, tasks, myDivisions, profileDivisionFallback, currentUid, currentNameLower, translateRole, fmt, dict.dashboard.committeeBadge, isId]);
 
   // Real work programs the user owns, contributes tasks to, or joins through a linked event
   const myProgramsWithRole = useMemo(() => {
@@ -261,21 +324,21 @@ export function DashboardPage({
         prg.createdBy === currentUid ||
         (Boolean(currentNameLower) && prg.picName.trim().toLowerCase() === currentNameLower);
       const hasAssignedTask = tasks.some(
-        (t) => t.isAssignedToCurrentUser && t.contextType === 'program' && t.contextName === prg.name,
+        (t) => t.isAssignedToCurrentUser && matchesTaskProgram(t, prg, programs),
       );
       const viaEvent = myEventProgramIds.has(prg.id);
 
       if (isPic) {
-        results.push({ program: prg, roleLabel: 'Program PIC', tone: 'violet' });
+        results.push({ program: prg, roleLabel: isId ? 'PIC Program' : 'Program PIC', tone: 'violet' });
       } else if (hasAssignedTask) {
-        results.push({ program: prg, roleLabel: 'Contributor', tone: 'blue' });
+        results.push({ program: prg, roleLabel: isId ? 'Kontributor' : 'Contributor', tone: 'blue' });
       } else if (viaEvent) {
-        results.push({ program: prg, roleLabel: 'Linked Event', tone: 'mint' });
+        results.push({ program: prg, roleLabel: isId ? 'Acara Terkait' : 'Linked Event', tone: 'mint' });
       }
     }
 
     return results;
-  }, [programs, tasks, myEventsWithRole, currentUid, currentNameLower]);
+  }, [programs, tasks, myEventsWithRole, currentUid, currentNameLower, isId]);
 
   const nextEvent = useMemo(() => {
     const source = isMemberView && myEventsWithRole.length > 0
@@ -308,7 +371,10 @@ export function DashboardPage({
       title: string;
       subtitle: string;
       gradient: string;
+      borderClass?: string;
       accentText: string;
+      titleClass?: string;
+      subtitleClass?: string;
       onClick: () => void;
     }[] = [];
 
@@ -318,10 +384,14 @@ export function DashboardPage({
         id: `evt-${nextEvent.id}`,
         badge: `${month.toUpperCase()} ${day}`,
         title: nextEvent.name,
-        subtitle: `${nextEvent.completedTasks}/${nextEvent.totalTasks} done`,
+        subtitle: `${nextEvent.completedTasks}/${nextEvent.totalTasks} ${isId ? 'selesai' : 'done'}`,
         gradient:
-          'from-[#e6e1ff]/90 via-[#dbeafe]/85 to-[#d6f5fb]/85 dark:from-[#3d3478]/85 dark:to-[#1e4661]/85',
-        accentText: 'text-[#3b5bdb] dark:text-[#bfdbfe]',
+          'from-[#e6e1ff]/90 via-[#dbeafe]/85 to-[#d6f5fb]/85 dark:from-[#fff0a6] dark:via-[#ffd84d] dark:to-[#ffbe55]',
+        borderClass:
+          'border-white/80 dark:border-[#fff3b8]/85 dark:shadow-[0_12px_28px_-12px_rgba(255,212,71,0.52),inset_0_1px_0_rgba(255,255,255,0.72)]',
+        accentText: 'text-[#3b5bdb] dark:text-[#4a2e00]',
+        titleClass: 'text-[var(--text-primary)] dark:text-[#1b1406]',
+        subtitleClass: 'text-[var(--text-secondary)] dark:text-[#3d2905]',
         onClick: () => onOpenEvent(nextEvent.id),
       });
     }
@@ -333,16 +403,17 @@ export function DashboardPage({
       'from-[#e0ecff]/90 to-[#e8e3ff]/82 dark:from-[#263f73]/80 dark:to-[#392d6b]/80',
     ];
 
-    divisions.forEach((div, idx) => {
+    const dockDivisions = isMemberView ? myDivisions : divisions;
+    dockDivisions.forEach((div, idx) => {
       if (tiles.length >= 4) return;
       tiles.push({
         id: `div-${div.id}`,
         badge: `${div.completedTasks}/${div.totalTasks}`,
         title: div.name,
-        subtitle: `${div.memberCount} members`,
+        subtitle: fmt(dict.dashboard.memberCount, { count: div.memberCount }),
         gradient: divGradients[idx % divGradients.length],
-        accentText: 'text-[#4c3399] dark:text-[#ddd6fe]',
-        onClick: () => onNavigate('divisions'),
+        accentText: 'text-[#4c3399] dark:text-[#e4ddff]',
+        onClick: () => onOpenDivision(div.id),
       });
     });
 
@@ -353,7 +424,7 @@ export function DashboardPage({
         id: `evt-extra-${evt.id}`,
         badge: `${month.toUpperCase()} ${day}`,
         title: evt.name,
-        subtitle: `${evt.committeeCount} team`,
+        subtitle: `${evt.committeeCount} ${isId ? 'tim' : 'team'}`,
         gradient: divGradients[tiles.length % divGradients.length],
         accentText: 'text-[#0f7688] dark:text-[#a5f3fc]',
         onClick: () => onOpenEvent(evt.id),
@@ -361,16 +432,10 @@ export function DashboardPage({
     });
 
     return tiles.slice(0, 4);
-  }, [divisions, events, nextEvent, onNavigate, onOpenEvent]);
+  }, [divisions, myDivisions, isMemberView, events, nextEvent, onOpenDivision, onOpenEvent, isId, fmt, dict.dashboard.memberCount]);
 
-  // Local YYYY-MM-DD for accurate overdue comparisons across timezones
-  const todayIso = useMemo(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }, []);
+  // Shared local YYYY-MM-DD for accurate overdue comparisons across timezones
+  const todayIso = useMemo(() => getLocalDateIso(), []);
 
   // Open tasks assigned directly to the user or belonging to their division(s)
   const myDivisionTasks = useMemo(() => {
@@ -389,8 +454,11 @@ export function DashboardPage({
       .filter((task) => {
         if (task.status === 'done') return false;
         if (task.isAssignedToCurrentUser) return true;
-        const divName = task.divisionName.trim().toLowerCase();
-        return Boolean(divName) && myDivNameSet.has(divName);
+        if (myDivisions.some((d) => matchesTaskDivision(task, d, divisions))) return true;
+        if (profileDivisionFallback && !task.divisionId) {
+          return task.divisionName.trim().toLowerCase() === profileDivisionFallback.toLowerCase();
+        }
+        return false;
       })
       .sort((a, b) => {
         if (a.isAssignedToCurrentUser !== b.isAssignedToCurrentUser) {
@@ -400,10 +468,10 @@ export function DashboardPage({
         if (dateCmp !== 0) return dateCmp;
         return priorityRank[a.priority] - priorityRank[b.priority];
       });
-  }, [tasks, myDivisions, profileDivisionFallback]);
+  }, [tasks, divisions, myDivisions, profileDivisionFallback]);
 
   const myDivisionOverdueCount = useMemo(
-    () => myDivisionTasks.filter((t) => Boolean(t.dueDate) && t.dueDate < todayIso).length,
+    () => myDivisionTasks.filter((t) => isTaskOverdue(t, todayIso)).length,
     [myDivisionTasks, todayIso],
   );
 
@@ -419,10 +487,10 @@ export function DashboardPage({
     }
 
     const stages: { key: TaskStatus; label: string; full: string }[] = [
-      { key: 'todo', label: 'To Do', full: 'To Do' },
-      { key: 'in_progress', label: 'Active', full: 'In Progress' },
-      { key: 'in_review', label: 'Review', full: 'In Review' },
-      { key: 'done', label: 'Done', full: 'Done' },
+      { key: 'todo', label: translateStatus('todo'), full: translateStatus('todo') },
+      { key: 'in_progress', label: dict.status.active, full: translateStatus('in_progress') },
+      { key: 'in_review', label: isId ? 'Tinjauan' : 'Review', full: translateStatus('in_review') },
+      { key: 'done', label: translateStatus('done'), full: translateStatus('done') },
     ];
     return stages.map((st) => {
       const count = tasks.filter((t) => t.status === st.key).length;
@@ -433,7 +501,7 @@ export function DashboardPage({
         secondary: st.key === 'done' ? count : 0,
       };
     });
-  }, [divisions, tasks]);
+  }, [divisions, tasks, translateStatus, dict.status.active, isId]);
 
   const nextEventDate = nextEvent ? formatDayMonth(nextEvent.date) : null;
 
@@ -444,48 +512,79 @@ export function DashboardPage({
       className="rounded-[24px] space-y-4 !bg-none bg-gradient-to-br from-[#c3d2f8]/95 via-[#cec8f7]/92 to-[#bcd6f6]/92 border-[#94a8e4]/80 shadow-[0_20px_48px_-22px_rgba(68,82,166,0.34),inset_0_1px_0_rgba(255,255,255,0.68)] dark:from-[#1b2242]/92 dark:via-[#221d42]/92 dark:to-[#182644]/92 dark:border-[#9b7bff]/35 dark:shadow-[0_20px_48px_-22px_rgba(3,7,18,0.78)]"
     >
       <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border border-white/85 dark:border-[#9b7bff]/35 bg-white/75 dark:bg-gradient-to-br dark:from-[#9b7bff]/22 dark:to-[#45b8ff]/16 text-[#4634ad] dark:text-[#c7b8ff] shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-none">
-            <Sparkles className="h-4.5 w-4.5" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#17203f] dark:text-[var(--text-primary)]">
-                My Role &amp; Involvement
-              </h2>
-              <Badge tone={isMemberView ? 'blue' : 'violet'}>
-                {organization.currentUserRole}
-              </Badge>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border border-white/85 dark:border-[#9b7bff]/35 bg-white/75 dark:bg-gradient-to-br dark:from-[#9b7bff]/22 dark:to-[#45b8ff]/16 text-[#4634ad] dark:text-[#c7b8ff] shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-none">
+              <Sparkles className="h-4.5 w-4.5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#17203f] dark:text-[var(--text-primary)]">
+                  {dict.dashboard.myRoleTitle}
+                </h2>
+                <Badge tone={isMemberView ? 'blue' : 'violet'}>
+                  {translateRole(organization.currentUserRole)}
+                </Badge>
+                {isManager ? (
+                  <button
+                    type="button"
+                    onClick={() => setViewMode(viewMode === 'member' ? 'auto' : 'member')}
+                    className="rounded-md border border-[#8e7ce0]/45 bg-white/65 px-2 py-0.5 text-[10px] font-semibold text-[#312369] hover:bg-white dark:border-white/20 dark:bg-white/10 dark:text-[#e6e9ff] dark:hover:bg-white/18 transition-colors cursor-pointer"
+                  >
+                    {viewMode === 'member'
+                      ? isId ? 'Tampilkan Penuh' : 'Full View'
+                      : isId ? 'Fokus Anggota' : 'Member Focus'}
+                  </button>
+                ) : null}
+              </div>
+              <p className="text-xs text-[#2f3d6c] dark:text-[var(--text-muted)]">
+                {isId
+                  ? 'Divisi yang Anda ikuti, acara & kepanitiaan, serta program kerja aktif.'
+                  : 'Divisions you joined, events & committees you support, and active work programs.'}
+              </p>
             </div>
-            <p className="text-xs text-[#2f3d6c] dark:text-[var(--text-muted)]">
-              Divisions you joined, events &amp; committees you support, and active work programs.
-            </p>
           </div>
+          <button
+            type="button"
+            onClick={() => toggleMobileSection('involvement')}
+            aria-expanded={!mobileCollapsed.involvement}
+            aria-label={
+              mobileCollapsed.involvement
+                ? isId ? 'Tampilkan ringkasan peran' : 'Expand role summary'
+                : isId ? 'Ringkas ringkasan peran' : 'Collapse role summary'
+            }
+            className="lg:hidden mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#8e7ce0]/35 dark:border-white/15 bg-white/60 dark:bg-white/10 text-[#312369] dark:text-[#e6e9ff] cursor-pointer transition-colors"
+          >
+            <ChevronDown
+              className={`h-4 w-4 transition-transform duration-200 ${mobileCollapsed.involvement ? '-rotate-90' : 'rotate-0'}`}
+              aria-hidden="true"
+            />
+          </button>
         </div>
         <div className="flex items-center gap-2 font-mono text-[11px] font-medium text-[#2c3a68] dark:text-[var(--text-muted)] tabular-nums shrink-0 pl-11">
           <span>{myDivisions.length} div</span>
           <span aria-hidden="true">·</span>
-          <span>{myEventsWithRole.length} events</span>
+          <span>{myEventsWithRole.length} {isId ? 'acara' : 'events'}</span>
           <span aria-hidden="true">·</span>
-          <span>{myProgramsWithRole.length} programs</span>
+          <span>{myProgramsWithRole.length} {isId ? 'program' : 'programs'}</span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3">
+      <div className={mobileCollapsed.involvement ? 'hidden lg:grid lg:grid-cols-1 gap-3' : 'grid grid-cols-1 gap-3'}>
         {/* 1. My Divisions */}
         <div className="flex flex-col justify-between gap-3 rounded-[18px] border border-[#b6a6ec]/75 bg-gradient-to-br from-[#f6f3ff]/92 to-[#ece6ff]/82 p-4 shadow-[0_8px_20px_-14px_rgba(74,56,160,0.28),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-[var(--bento-violet-border)] dark:bg-[image:var(--bento-violet-bg)] dark:shadow-none">
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.04em] text-[#5b47c6] dark:text-[#c4b5fd]">
                 <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                My Divisions
+                {dict.dashboard.myDivisions}
               </span>
               <button
                 type="button"
                 onClick={() => onNavigate('divisions')}
                 className="font-mono text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
               >
-                All
+                {isId ? 'Semua Divisi' : 'All Divisions'}
               </button>
             </div>
 
@@ -496,21 +595,32 @@ export function DashboardPage({
                     key={div.id}
                     type="button"
                     onClick={() => onOpenDivision(div.id)}
-                    className="group flex w-full items-center justify-between gap-2 rounded-[12px] border border-white/95 dark:border-white/[0.10] bg-white/88 dark:bg-white/[0.06] px-3 py-2 text-left transition-colors hover:bg-white dark:hover:bg-white/[0.10] shadow-[0_2px_6px_-2px_rgba(74,56,160,0.12)] dark:shadow-none cursor-pointer"
+                    className="group flex w-full items-center justify-between gap-2 rounded-[12px] border border-white/95 dark:border-white/[0.12] bg-white/88 dark:bg-white/[0.07] px-3 py-2 text-left transition-colors hover:bg-white dark:hover:bg-white/[0.12] shadow-[0_2px_6px_-2px_rgba(74,56,160,0.12)] dark:shadow-none cursor-pointer"
                   >
                     <div className="min-w-0">
                       <div className="truncate font-display text-[13px] font-bold text-[var(--text-primary)]">
                         {div.name}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
-                        <span>{div.currentUserDivisionRole ?? 'Division Member'}</span>
+                        <span>{translateRole(div.currentUserDivisionRole ?? 'Division Member')}</span>
                         <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">{div.completedTasks}/{div.totalTasks} tasks</span>
+                        <span className="tabular-nums">{fmt(dict.dashboard.tasksDoneOfTotal, { done: div.completedTasks, total: div.totalTasks })}</span>
                       </div>
                     </div>
                     <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </button>
                 ))}
+                {isMemberView && divisions.length > myDivisions.length ? (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('divisions')}
+                    className="w-full pt-0.5 text-left font-mono text-[10px] font-medium text-[#5b47c6] dark:text-[#d7cbff] hover:underline cursor-pointer"
+                  >
+                    {isId
+                      ? 'Gabung divisi lain dengan kode akses →'
+                      : 'Join another division with an access code →'}
+                  </button>
+                ) : null}
               </div>
             ) : profileDivisionFallback ? (
               <div className="rounded-[12px] border border-white/70 dark:border-white/[0.10] bg-white/55 dark:bg-white/[0.05] px-3 py-2.5 space-y-1">
@@ -518,13 +628,15 @@ export function DashboardPage({
                   {profileDivisionFallback}
                 </div>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  Listed in your member directory. Join the division workspace to unlock notes.
+                  {isId
+                    ? 'Tercantum di direktori anggota Anda. Gabung ruang divisi untuk membuka catatan.'
+                    : 'Listed in your member directory. Join the division workspace to unlock notes.'}
                 </p>
               </div>
             ) : (
               <div className="rounded-[12px] border border-dashed border-[var(--border-default)] bg-white/40 dark:bg-white/[0.03] px-3 py-3 text-center space-y-1.5">
                 <p className="text-xs text-[var(--text-muted)]">
-                  You haven&apos;t joined a division yet.
+                  {dict.dashboard.myDivisionsEmpty}
                 </p>
                 <Button
                   variant="secondary"
@@ -532,7 +644,7 @@ export function DashboardPage({
                   className="h-7 rounded-full text-[11px]"
                   onClick={() => onNavigate('divisions')}
                 >
-                  Join Division
+                  {dict.dashboard.joinDivisionCta}
                 </Button>
               </div>
             )}
@@ -545,14 +657,14 @@ export function DashboardPage({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.04em] text-[#3557cf] dark:text-[#7cc8ff]">
                 <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-                Events &amp; Committees
+                {dict.dashboard.eventsCommittees}
               </span>
               <button
                 type="button"
                 onClick={() => onNavigate('events')}
                 className="font-mono text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
               >
-                All
+                {dict.common.all}
               </button>
             </div>
 
@@ -584,7 +696,7 @@ export function DashboardPage({
             ) : (
               <div className="rounded-[12px] border border-dashed border-[var(--border-default)] bg-white/40 dark:bg-white/[0.03] px-3 py-3 text-center space-y-1.5">
                 <p className="text-xs text-[var(--text-muted)]">
-                  No event committee role assigned yet.
+                  {dict.dashboard.eventsCommitteesEmpty}
                 </p>
                 <Button
                   variant="secondary"
@@ -592,7 +704,7 @@ export function DashboardPage({
                   className="h-7 rounded-full text-[11px]"
                   onClick={() => onNavigate('events')}
                 >
-                  Browse Events
+                  {dict.dashboard.viewEventsCta}
                 </Button>
               </div>
             )}
@@ -605,14 +717,14 @@ export function DashboardPage({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.04em] text-[#0f7688] dark:text-[#67e8f9]">
                 <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
-                Work Programs
+                {dict.dashboard.workPrograms}
               </span>
               <button
                 type="button"
                 onClick={() => onNavigate('programs')}
                 className="font-mono text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
               >
-                All
+                {dict.common.all}
               </button>
             </div>
 
@@ -634,7 +746,7 @@ export function DashboardPage({
                         <ProgramStatusBadge status={prg.status} />
                       </div>
                       <div className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums truncate">
-                        {prg.period} · {prg.completedTasks}/{prg.totalTasks} tasks
+                        {prg.period} · {fmt(dict.dashboard.tasksDoneOfTotal, { done: prg.completedTasks, total: prg.totalTasks })}
                       </div>
                     </div>
                     <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
@@ -644,7 +756,7 @@ export function DashboardPage({
             ) : (
               <div className="rounded-[12px] border border-dashed border-[var(--border-default)] bg-white/40 dark:bg-white/[0.03] px-3 py-3 text-center space-y-1.5">
                 <p className="text-xs text-[var(--text-muted)]">
-                  Not linked to a work program yet.
+                  {dict.dashboard.workProgramsEmpty}
                 </p>
                 <Button
                   variant="secondary"
@@ -652,7 +764,7 @@ export function DashboardPage({
                   className="h-7 rounded-full text-[11px]"
                   onClick={() => onNavigate('programs')}
                 >
-                  View Programs
+                  {isId ? 'Lihat Program' : 'View Programs'}
                 </Button>
               </div>
             )}
@@ -666,36 +778,55 @@ export function DashboardPage({
     <Card variant="default" padding="md" className="rounded-[24px] space-y-3.5">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border border-white/80 dark:border-[#ffbd69]/35 bg-gradient-to-br from-[#fff3d6] to-[#e4ecff] dark:from-[#ffbd69]/22 dark:to-[#45b8ff]/16 text-[#9f5f12] dark:text-[#ffe28a]">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border border-[#f5d15f]/65 dark:border-[#ffe44d]/60 bg-gradient-to-br from-[#fff7c2] to-[#e4ecff] dark:from-[#ffe44d]/28 dark:to-[#45b8ff]/16 text-[#a66000] dark:text-[#fff275] dark:drop-shadow-[0_0_10px_rgba(255,228,77,0.58)]">
             <CheckSquare className="h-4.5 w-4.5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[var(--text-primary)]">
-                My Division Tasks
+                {dict.dashboard.myDivisionTasks}
               </h2>
-              <Badge tone="blue">{myDivisionTasks.length} open</Badge>
+              <Badge tone="blue">{myDivisionTasks.length} {isId ? 'aktif' : 'open'}</Badge>
               {myDivisionOverdueCount > 0 ? (
                 <Badge tone="pink">
                   <AlertCircle className="mr-1 inline h-3 w-3" aria-hidden="true" />
-                  {myDivisionOverdueCount} overdue
+                  {myDivisionOverdueCount} {dict.common.overdue.toLowerCase()}
                 </Badge>
               ) : null}
             </div>
             <p className="text-xs text-[var(--text-muted)]">
-              Open tasks assigned to you or inside your division workspace.
+              {dict.dashboard.myDivisionTasksSubtitle}
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => onNavigate('my-tasks')}
-          className="shrink-0 font-mono text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer pt-1"
-        >
-          View All
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+          <button
+            type="button"
+            onClick={() => onNavigate('my-tasks')}
+            className="shrink-0 font-mono text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
+          >
+            {dict.common.viewAll}
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleMobileSection('tasks')}
+            aria-expanded={!mobileCollapsed.tasks}
+            aria-label={
+              mobileCollapsed.tasks
+                ? isId ? 'Tampilkan daftar tugas' : 'Expand tasks'
+                : isId ? 'Ringkas daftar tugas' : 'Collapse tasks'
+            }
+            className="lg:hidden flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-white/55 dark:bg-white/[0.08] text-[var(--text-secondary)] cursor-pointer transition-colors"
+          >
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform duration-200 ${mobileCollapsed.tasks ? '-rotate-90' : 'rotate-0'}`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
       </div>
 
+      <div className={mobileCollapsed.tasks ? 'hidden lg:block' : 'block'}>
       {myDivisionTasks.length > 0 ? (
         <div className="space-y-2">
           {myDivisionTasks.slice(0, 5).map((task) => {
@@ -721,9 +852,13 @@ export function DashboardPage({
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge tone={task.isAssignedToCurrentUser ? 'yellow' : 'violet'}>
-                    {task.isAssignedToCurrentUser ? 'Assigned to Me' : 'Division Task'}
+                    {task.isAssignedToCurrentUser
+                      ? dict.tasks.assignedToMe
+                      : isId
+                        ? 'Tugas Divisi'
+                        : 'Division Task'}
                   </Badge>
-                  {isOverdue ? <Badge tone="pink">Overdue</Badge> : null}
+                  {isOverdue ? <Badge tone="pink">{dict.common.overdue}</Badge> : null}
                   <TaskStatusBadge status={task.status} />
                   <PriorityBadge priority={task.priority} />
                   <span
@@ -733,7 +868,7 @@ export function DashboardPage({
                         : 'text-[var(--text-muted)]'
                     }`}
                   >
-                    Due {formatShortDate(task.dueDate)}
+                    {isId ? 'Tenggat' : 'Due'} {formatShortDate(task.dueDate)}
                   </span>
                 </div>
               </button>
@@ -746,7 +881,9 @@ export function DashboardPage({
               onClick={() => onNavigate('my-tasks')}
               className="w-full rounded-[12px] border border-dashed border-[var(--border-default)] py-2 text-center font-mono text-[11px] font-medium text-[var(--text-muted)] hover:bg-white/40 dark:hover:bg-white/[0.04] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
-              See all {myDivisionTasks.length} tasks in My Tasks
+              {isId
+                ? `Lihat semua ${myDivisionTasks.length} tugas di Tugas Saya`
+                : `See all ${myDivisionTasks.length} tasks in My Tasks`}
             </button>
           ) : null}
         </div>
@@ -754,8 +891,10 @@ export function DashboardPage({
         <div className="rounded-[16px] border border-dashed border-[var(--border-default)] bg-white/35 dark:bg-white/[0.03] px-4 py-5 text-center space-y-2">
           <p className="text-xs text-[var(--text-muted)]">
             {myDivisions.length > 0 || profileDivisionFallback
-              ? 'All caught up! No open tasks for you or your division right now.'
-              : 'Join a division to see tasks shared with your team here.'}
+              ? dict.dashboard.noDivisionTasks
+              : isId
+                ? 'Gabung ke divisi untuk melihat tugas tim Anda di sini.'
+                : 'Join a division to see tasks shared with your team here.'}
           </p>
           <Button
             variant="secondary"
@@ -765,10 +904,13 @@ export function DashboardPage({
               onNavigate(myDivisions.length > 0 || profileDivisionFallback ? 'my-tasks' : 'divisions')
             }
           >
-            {myDivisions.length > 0 || profileDivisionFallback ? 'Open My Tasks' : 'Browse Divisions'}
+            {myDivisions.length > 0 || profileDivisionFallback
+              ? dict.nav.myTasks
+              : dict.dashboard.joinDivisionCta}
           </Button>
         </div>
       )}
+      </div>
     </Card>
   );
 
@@ -800,7 +942,7 @@ export function DashboardPage({
                   </p>
                 </div>
                 <span className="rounded-full border border-white/25 bg-white/12 px-2.5 py-0.5 font-mono text-[10px] font-medium text-[#e6ecff] backdrop-blur-md shrink-0">
-                  {organization.currentUserRole}
+                  {translateRole(organization.currentUserRole)}
                 </span>
               </div>
 
@@ -818,7 +960,7 @@ export function DashboardPage({
               <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-1">
                 <div className="flex flex-col">
                   <span className="font-mono text-[11px] text-[#dce5ff]/85 tabular-nums">
-                    {organization.memberCount} members · {organization.divisionCount} divisions
+                    {fmt(dict.dashboard.memberCount, { count: organization.memberCount })} · {organization.divisionCount} {dict.dashboard.divisionsCount.toLowerCase()}
                   </span>
                   {nextEvent && nextEventDate ? (
                     <button
@@ -826,7 +968,7 @@ export function DashboardPage({
                       onClick={() => onOpenEvent(nextEvent.id)}
                       className="mt-0.5 text-left text-xs font-medium text-white/95 hover:underline cursor-pointer truncate max-w-[200px]"
                     >
-                      Next: {nextEvent.name} ({nextEventDate.month} {nextEventDate.day})
+                      {isId ? 'Berikutnya' : 'Next'}: {nextEvent.name} ({nextEventDate.month} {nextEventDate.day})
                     </button>
                   ) : null}
                 </div>
@@ -836,7 +978,7 @@ export function DashboardPage({
                   className="rounded-full px-4"
                   onClick={() => onNavigate(isMemberView ? 'my-tasks' : 'documents')}
                 >
-                  {isMemberView ? 'My Tasks' : 'Upload to Drive'}
+                  {isMemberView ? dict.nav.myTasks : isId ? 'Unggah ke Drive' : 'Upload to Drive'}
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
               </div>
@@ -859,16 +1001,16 @@ export function DashboardPage({
                     key={tile.id}
                     type="button"
                     onClick={tile.onClick}
-                    className={`group flex flex-col justify-between gap-2 rounded-[14px] border border-white/80 dark:border-white/14 bg-gradient-to-br ${tile.gradient} p-2.5 text-left transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-none min-h-[76px]`}
+                    className={`group flex flex-col justify-between gap-2 rounded-[14px] border ${tile.borderClass ?? 'border-white/80 dark:border-white/14 dark:shadow-none'} bg-gradient-to-br ${tile.gradient} p-2.5 text-left transition-transform duration-200 hover:-translate-y-0.5 cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] min-h-[76px]`}
                   >
                     <span className={`font-mono text-[9px] font-bold tracking-wide truncate ${tile.accentText}`}>
                       {tile.badge}
                     </span>
                     <div className="space-y-0.5 min-w-0">
-                      <div className="truncate font-display text-[11px] font-bold leading-tight text-[var(--text-primary)]">
+                      <div className={`truncate font-display text-[11px] font-bold leading-tight ${tile.titleClass ?? 'text-[var(--text-primary)]'}`}>
                         {tile.title}
                       </div>
-                      <div className="truncate text-[10px] text-[var(--text-secondary)]">
+                      <div className={`truncate text-[10px] font-medium ${tile.subtitleClass ?? 'text-[var(--text-secondary)]'}`}>
                         {tile.subtitle}
                       </div>
                     </div>
@@ -884,18 +1026,37 @@ export function DashboardPage({
               <div className="flex items-center gap-2 min-w-0">
                 <Megaphone className="h-4.5 w-4.5 shrink-0 text-[var(--brand-primary)]" aria-hidden="true" />
                 <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[var(--text-primary)] truncate">
-                  Announcements
+                  {dict.nav.announcements}
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('announcements')}
-                className="font-mono text-[11px] font-medium text-[var(--brand-primary)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
-              >
-                All notices
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('announcements')}
+                  className="font-mono text-[11px] font-medium text-[var(--brand-primary)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {dict.common.viewAll}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleMobileSection('announcements')}
+                  aria-expanded={!mobileCollapsed.announcements}
+                  aria-label={
+                    mobileCollapsed.announcements
+                      ? isId ? 'Tampilkan pengumuman' : 'Expand announcements'
+                      : isId ? 'Ringkas pengumuman' : 'Collapse announcements'
+                  }
+                  className="lg:hidden flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-white/55 dark:bg-white/[0.08] text-[var(--text-secondary)] cursor-pointer transition-colors"
+                >
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-200 ${mobileCollapsed.announcements ? '-rotate-90' : 'rotate-0'}`}
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
             </div>
 
+            <div className={mobileCollapsed.announcements ? 'hidden lg:block' : 'block'}>
             {announcements.length > 0 ? (
               <div className="space-y-2.5">
                 {announcements.slice(0, 3).map((item) => (
@@ -916,11 +1077,11 @@ export function DashboardPage({
                       <div className="flex items-center gap-1.5 min-w-0">
                         {item.pinned ? (
                           <Badge tone="pink" icon={<Megaphone className="h-2.5 w-2.5" />}>
-                            Pinned
+                            {dict.announcements.pinnedBadge}
                           </Badge>
                         ) : null}
                         <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums truncate">
-                          {formatShortDate(item.publishedAt)} · {item.audience}
+                          {formatShortDate(item.publishedAt)} · {translateCategory(item.audience)}
                         </span>
                       </div>
                       <span className="h-1.5 w-1.5 rounded-full bg-[var(--brand-primary)] shrink-0" aria-hidden="true" />
@@ -936,9 +1097,10 @@ export function DashboardPage({
               </div>
             ) : (
               <p className="rounded-[14px] border border-white/65 dark:border-white/[0.08] bg-white/45 dark:bg-white/[0.04] p-4 text-center text-xs text-[var(--text-muted)]">
-                No announcements posted yet.
+                {dict.dashboard.noAnnouncements}
               </p>
             )}
+            </div>
           </Card>
 
           {/* 4. Two Bottom Quick Shortcut Pills (mirrors "Save codes" & "Download report") */}
@@ -953,10 +1115,10 @@ export function DashboardPage({
               </span>
               <span className="min-w-0">
                 <span className="block truncate font-display text-xs sm:text-[13px] font-bold text-[var(--text-primary)]">
-                  Org Calendar
+                  {dict.nav.calendar}
                 </span>
                 <span className="block truncate text-[10px] text-[var(--text-muted)]">
-                  {events.length} events
+                  {events.length} {isId ? 'acara' : 'events'}
                 </span>
               </span>
             </button>
@@ -971,10 +1133,10 @@ export function DashboardPage({
               </span>
               <span className="min-w-0">
                 <span className="block truncate font-display text-xs sm:text-[13px] font-bold text-[var(--text-primary)]">
-                  Programs
+                  {dict.nav.programs}
                 </span>
                 <span className="block truncate text-[10px] text-[var(--text-muted)]">
-                  {activePrograms} active
+                  {activePrograms} {isId ? 'aktif' : 'active'}
                 </span>
               </span>
             </button>
@@ -985,14 +1147,14 @@ export function DashboardPage({
         <div className="flex flex-col gap-5 lg:col-span-7">
           {/* 1. Three Compact Top KPI Cards — tailored to Member vs Manager role */}
           <section
-            aria-label={isMemberView ? 'My workspace overview' : 'Organization overview metrics'}
+            aria-label={dict.dashboard.workspaceOverview}
             className="grid grid-cols-2 gap-3.5 sm:grid-cols-3"
           >
             {/* Card 1: My Tasks (Member) / Open Tasks (Manager) */}
             <Card variant="blue" padding="none" className="col-span-1 flex min-w-0 flex-col justify-between gap-2 p-4 sm:p-5 rounded-[20px]">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="font-display text-xs font-semibold text-[var(--text-secondary)] truncate">
-                  {isMemberView ? 'My Open Tasks' : 'Open Tasks'}
+                  {isMemberView ? (isId ? 'Tugas Aktif Saya' : 'My Open Tasks') : dict.dashboard.openTasks}
                 </span>
                 <CheckSquare className="h-4 w-4 shrink-0 text-[#5271dc] dark:text-[#93c5fd]" aria-hidden="true" />
               </div>
@@ -1001,7 +1163,7 @@ export function DashboardPage({
                   {isMemberView ? myOpenTasks : openTasks}
                 </div>
                 <p className="inline-flex items-center rounded-full bg-[#e0f5f7]/80 dark:bg-[#195360]/45 px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#156975] dark:text-[#86eff5]">
-                  {isMemberView ? myCompletedTasks : completedTasks} completed
+                  {isMemberView ? myCompletedTasks : completedTasks} {dict.dashboard.completedTasks.toLowerCase()}
                 </p>
               </div>
             </Card>
@@ -1010,7 +1172,7 @@ export function DashboardPage({
             <Card variant="violet" padding="none" className="col-span-1 flex min-w-0 flex-col justify-between gap-2 p-4 sm:p-5 rounded-[20px]">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="font-display text-xs font-semibold text-[var(--text-secondary)] truncate">
-                  {isMemberView ? 'My Divisions' : 'Programs'}
+                  {isMemberView ? dict.dashboard.myDivisions : dict.nav.programs}
                 </span>
                 {isMemberView ? (
                   <Layers className="h-4 w-4 shrink-0 text-[#6e56cf] dark:text-[#c4b5fd]" aria-hidden="true" />
@@ -1024,8 +1186,10 @@ export function DashboardPage({
                 </div>
                 <p className="inline-flex items-center rounded-full bg-[#f5e1f0]/80 dark:bg-[#5c2a53]/45 px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#7a2a6b] dark:text-[#f5c2e7]">
                   {isMemberView
-                    ? `of ${organization.divisionCount} org divisions`
-                    : `${activePrograms} active · ${events.length} events`}
+                    ? isId
+                      ? `dari ${organization.divisionCount} divisi org`
+                      : `of ${organization.divisionCount} org divisions`
+                    : `${activePrograms} ${isId ? 'aktif' : 'active'} · ${events.length} ${isId ? 'acara' : 'events'}`}
                 </p>
               </div>
             </Card>
@@ -1034,7 +1198,7 @@ export function DashboardPage({
             <Card variant="default" padding="none" className="col-span-2 sm:col-span-1 flex min-w-0 flex-col justify-between gap-2 p-4 sm:p-5 rounded-[20px]">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="font-display text-xs font-semibold text-[var(--text-secondary)] truncate">
-                  {isMemberView ? 'Committees & Programs' : 'Members'}
+                  {isMemberView ? (isId ? 'Kepanitiaan & Program' : 'Committees & Programs') : dict.nav.members}
                 </span>
                 {isMemberView ? (
                   <CalendarDays className="h-4 w-4 shrink-0 text-[#0f9cb0] dark:text-[#67e8f9]" aria-hidden="true" />
@@ -1051,16 +1215,16 @@ export function DashboardPage({
                   </div>
                   <p className="truncate text-[11px] text-[var(--text-muted)]">
                     {isMemberView
-                      ? `${myEventsWithRole.length} events · ${myProgramsWithRole.length} programs`
-                      : `${organization.divisionCount} divisions`}
+                      ? `${myEventsWithRole.length} ${isId ? 'acara' : 'events'} · ${myProgramsWithRole.length} ${isId ? 'program' : 'programs'}`
+                      : `${organization.divisionCount} ${dict.dashboard.divisionsCount.toLowerCase()}`}
                   </p>
                 </div>
                 <div
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/85 dark:border-white/14 bg-white/75 dark:bg-white/[0.08] font-display text-base font-bold tabular-nums text-[var(--text-primary)] shadow-[0_6px_14px_-8px_rgba(64,78,120,0.22)]"
                   title={
                     isMemberView
-                      ? `${myEventsWithRole.length} events joined`
-                      : `${organization.divisionCount} active divisions`
+                      ? `${myEventsWithRole.length} ${isId ? 'acara diikuti' : 'events joined'}`
+                      : `${organization.divisionCount} ${isId ? 'divisi aktif' : 'active divisions'}`
                   }
                 >
                   {isMemberView ? myEventsWithRole.length : organization.divisionCount}
@@ -1069,15 +1233,17 @@ export function DashboardPage({
             </Card>
           </section>
 
-          {/* 2. Frosted Glass Division Workload Chart */}
-          <Card variant="default" padding="md" className="rounded-[22px] space-y-2">
-            <h2 className="font-display text-[15px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
-              Division Workload
-            </h2>
-            <WorkloadColumnsChart data={workloadChartData} />
-          </Card>
+          {/* 2. Frosted Glass Division Workload Chart (managers/leaders only) */}
+          {!isMemberView ? (
+            <Card variant="default" padding="md" className="rounded-[22px] space-y-2">
+              <h2 className="font-display text-[15px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
+                {dict.dashboard.divisionWorkload}
+              </h2>
+              <WorkloadColumnsChart data={workloadChartData} />
+            </Card>
+          ) : null}
 
-          {/* 3. Horizontal Floating Quick-Action Strip (mirrors New payout / Issue card / Search strip) */}
+          {/* 3. Horizontal Floating Quick-Action Strip */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -1086,7 +1252,7 @@ export function DashboardPage({
                 className="inline-flex items-center gap-2 rounded-full border border-white/90 dark:border-white/16 bg-white/88 dark:bg-white/[0.12] backdrop-blur-xl px-4 py-2 text-xs font-semibold text-[#3b5bdb] dark:text-[#bfdbfe] shadow-[0_8px_20px_-10px_rgba(82,113,220,0.32),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-none hover:bg-white dark:hover:bg-white/[0.18] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                My Tasks ({myOpenTasks})
+                {dict.nav.myTasks} ({myOpenTasks})
               </button>
               <button
                 type="button"
@@ -1094,7 +1260,7 @@ export function DashboardPage({
                 className="inline-flex items-center gap-2 rounded-full border border-white/80 dark:border-white/12 bg-white/58 dark:bg-white/[0.06] backdrop-blur-xl px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] shadow-[0_6px_16px_-10px_rgba(64,78,120,0.20),inset_0_1px_0_rgba(255,255,255,0.88)] dark:shadow-none hover:bg-white/80 dark:hover:bg-white/[0.12] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <CalendarDays className="h-3.5 w-3.5 text-[#6e56cf] dark:text-[#c4b5fd]" aria-hidden="true" />
-                Events
+                {dict.nav.events}
               </button>
               <button
                 type="button"
@@ -1102,15 +1268,23 @@ export function DashboardPage({
                 className="inline-flex items-center gap-2 rounded-full border border-white/80 dark:border-white/12 bg-white/58 dark:bg-white/[0.06] backdrop-blur-xl px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] shadow-[0_6px_16px_-10px_rgba(64,78,120,0.20),inset_0_1px_0_rgba(255,255,255,0.88)] dark:shadow-none hover:bg-white/80 dark:hover:bg-white/[0.12] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Layers className="h-3.5 w-3.5 text-[#0f9cb0] dark:text-[#67e8f9]" aria-hidden="true" />
-                Divisions
+                {dict.nav.divisions}
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('documents')}
-                className="inline-flex items-center gap-2 rounded-full border border-white/80 dark:border-white/12 bg-white/58 dark:bg-white/[0.06] backdrop-blur-xl px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] shadow-[0_6px_16px_-10px_rgba(64,78,120,0.20),inset_0_1px_0_rgba(255,255,255,0.88)] dark:shadow-none hover:bg-white/80 dark:hover:bg-white/[0.12] transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-2 rounded-full border border-white/80 dark:border-white/12 bg-white/58 dark:bg-white/[0.06] backdrop-blur-md px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] shadow-[0_6px_16px_-10px_rgba(64,78,120,0.20),inset_0_1px_0_rgba(255,255,255,0.88)] dark:shadow-none hover:bg-white/80 dark:hover:bg-white/[0.12] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Upload className="h-3.5 w-3.5 text-[#5271dc] dark:text-[#93c5fd]" aria-hidden="true" />
-                Upload
+                {dict.common.upload}
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('meetings')}
+                className="inline-flex items-center gap-2 rounded-full border border-[#f2c94c]/70 dark:border-[#ffe44d]/65 bg-[#fff9cf]/90 dark:bg-[#ffe44d]/18 backdrop-blur-md px-3.5 py-2 text-xs font-semibold text-[#5e3b00] dark:text-[#fff48a] shadow-[0_6px_16px_-10px_rgba(217,130,24,0.32)] dark:shadow-[0_0_18px_-8px_rgba(255,228,77,0.5)] hover:bg-[#fff0a8] dark:hover:bg-[#ffe44d]/28 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <AudioLines className="h-3.5 w-3.5 text-[#b86d00] dark:text-[#ffe84d] dark:drop-shadow-[0_0_8px_rgba(255,228,77,0.75)]" aria-hidden="true" />
+                {isId ? 'Rapat AI' : 'Meet AI'}
               </button>
             </div>
 
@@ -1120,11 +1294,11 @@ export function DashboardPage({
               className="inline-flex items-center gap-1.5 rounded-full border border-white/75 dark:border-white/12 bg-white/48 dark:bg-white/[0.05] backdrop-blur-md px-3 py-1.5 font-mono text-[11px] text-[var(--text-secondary)] hover:bg-white/75 dark:hover:bg-white/[0.1] cursor-pointer whitespace-nowrap"
             >
               <Users className="h-3.5 w-3.5" aria-hidden="true" />
-              {organization.memberCount} team
+              {organization.memberCount} {isId ? 'tim' : 'team'}
             </button>
           </div>
 
-          {/* 4. Bottom-Right Frosted Active Task Board Table (mirrors segmented filter + rows + blue action pills) */}
+          {/* 4. Bottom-Right Frosted Active Task Board Table */}
           <Card variant="default" padding="none" className="rounded-[22px]">
             <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1138,7 +1312,7 @@ export function DashboardPage({
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    Assigned to Me ({tasks.filter((t) => t.isAssignedToCurrentUser).length})
+                    {dict.tasks.assignedToMe} ({tasks.filter((t) => t.isAssignedToCurrentUser).length})
                   </button>
                   <button
                     type="button"
@@ -1149,15 +1323,15 @@ export function DashboardPage({
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    All Org ({tasks.length})
+                    {isId ? 'Semua Org' : 'All Org'} ({tasks.length})
                   </button>
                 </div>
 
                 <SearchInput
                   containerClassName="w-full sm:w-48"
                   className="h-9 rounded-full text-xs"
-                  placeholder="Search task or PIC..."
-                  aria-label="Search tasks"
+                  placeholder={dict.tasks.searchPlaceholder}
+                  aria-label={dict.common.search}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
@@ -1167,25 +1341,26 @@ export function DashboardPage({
                 {/* Segmented Pill Tabs with glowing powder-blue active pill */}
                 <div
                   role="tablist"
-                  aria-label="Filter tasks by status"
+                  aria-label={dict.tasks.filterStatus}
                   className="flex items-center gap-1 overflow-x-auto rounded-full border border-white/75 dark:border-white/[0.12] bg-white/45 dark:bg-white/[0.05] backdrop-blur-md p-1 shadow-[inset_0_1px_2px_rgba(64,78,120,0.06)] dark:shadow-none"
                 >
-                  {STATUS_FILTERS.map((filter) => {
-                    const active = statusFilter === filter.id;
+                  {STATUS_FILTER_IDS.map((filterId) => {
+                    const active = statusFilter === filterId;
+                    const label = filterId === 'all' ? dict.common.all : translateStatus(filterId);
                     return (
                       <button
-                        key={filter.id}
+                        key={filterId}
                         type="button"
                         role="tab"
                         aria-selected={active}
-                        onClick={() => setStatusFilter(filter.id)}
+                        onClick={() => setStatusFilter(filterId)}
                         className={`rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-all ${
                           active
                             ? 'bg-gradient-to-r from-[#5a79e6] to-[#7c90f2] text-white shadow-[0_6px_16px_-6px_rgba(82,113,220,0.55),inset_0_1px_0_rgba(255,255,255,0.45)]'
                             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/45 dark:hover:bg-white/[0.06]'
                         }`}
                       >
-                        {filter.label}
+                        {label}
                       </button>
                     );
                   })}
@@ -1240,7 +1415,7 @@ export function DashboardPage({
                           setSelectedTask(task);
                         }}
                       >
-                        Inspect
+                        {isId ? 'Lihat' : 'Inspect'}
                       </Button>
                     </div>
                   </div>
@@ -1250,9 +1425,9 @@ export function DashboardPage({
               <div className="p-6">
                 <EmptyState
                   icon={<Search className="h-5 w-5" />}
-                  title="No matching tasks"
-                  description="Try clearing your search query or switching to a different status filter."
-                  actionLabel={taskScope === 'mine' ? 'Show All Org Tasks' : 'Reset Filters'}
+                  title={dict.tasks.emptyTitle}
+                  description={dict.tasks.emptyDesc}
+                  actionLabel={taskScope === 'mine' ? dict.tasks.allTasks : dict.common.reset}
                   onAction={() => {
                     setStatusFilter('all');
                     setSearchQuery('');
@@ -1266,15 +1441,45 @@ export function DashboardPage({
       </div>
 
       <footer className="flex flex-col gap-1 border-t border-[var(--border-subtle)] pt-4 text-xs text-[var(--text-muted)] sm:flex-row sm:items-center sm:justify-between">
-        <span>Orbyte · One Platform. Every Organization. Every Division.</span>
+        <span>
+          {isId
+            ? 'Orbyte · Satu Platform. Setiap Organisasi. Setiap Divisi.'
+            : 'Orbyte · One Platform. Every Organization. Every Division.'}
+        </span>
         <span className="font-mono text-[11px]">
-          Synced with Firestore &amp; authenticated file storage.
+          {isId
+            ? 'Tersinkron otomatis di semua perangkat Anda.'
+            : 'Automatically synced across all your devices.'}
         </span>
       </footer>
 
       <TaskDetailModal
         task={selectedTask}
-        canManage={isManagerRole(organization.currentUserRole)}
+        canManage={organization.currentUserRole === 'Organization Owner'}
+        canEditScoped={Boolean(
+          selectedTask &&
+            currentUid &&
+            ((selectedTask.divisionId &&
+              divisions.some(
+                (d) =>
+                  d.id === selectedTask.divisionId &&
+                  d.currentUserDivisionRole === 'Division Coordinator',
+              )) ||
+              (selectedTask.programId &&
+                programs.some(
+                  (p) =>
+                    p.id === selectedTask.programId &&
+                    (p.picUid ? p.picUid === currentUid : p.createdBy === currentUid),
+                )) ||
+              (selectedTask.eventId &&
+                events.some(
+                  (ev) =>
+                    ev.id === selectedTask.eventId &&
+                    (ev.eventLeaderUid === currentUid ||
+                      ev.currentUserEventRole === 'Event Leader' ||
+                      ev.currentUserEventRole === 'Event Division Coordinator'),
+                ))),
+        )}
         currentUid={currentUid}
         onUpdateTask={onUpdateTask}
         onDeleteTask={onDeleteTask}

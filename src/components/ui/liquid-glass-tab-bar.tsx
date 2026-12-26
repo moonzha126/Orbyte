@@ -460,10 +460,10 @@ export function LiquidGlassTabBar({
         {/* Translucent Liquid Glass surface paired with Light/Dark specular rims */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 overflow-hidden rounded-full border backdrop-blur-2xl transition-colors ${
+          className={`pointer-events-none absolute inset-0 overflow-hidden rounded-full border backdrop-blur-md transition-colors ${
             isDarkVariant
-              ? 'border-white/18 bg-[#121830]/76 shadow-[0_18px_40px_-10px_rgba(2,6,20,0.72),inset_0_1px_0_rgba(255,255,255,0.22)]'
-              : 'border-white/85 bg-white/68 dark:border-white/16 dark:bg-[#121830]/76 shadow-[0_18px_40px_-12px_rgba(64,78,120,0.28),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_18px_40px_-10px_rgba(2,6,20,0.72)]'
+              ? 'border-white/18 bg-[#121830]/84 shadow-[0_18px_40px_-10px_rgba(2,6,20,0.72),inset_0_1px_0_rgba(255,255,255,0.22)]'
+              : 'border-white/85 bg-white/80 dark:border-white/16 dark:bg-[#121830]/84 shadow-[0_18px_40px_-12px_rgba(64,78,120,0.28),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_18px_40px_-10px_rgba(2,6,20,0.72)]'
           }`}
         >
           {/* Symmetric specular rim */}

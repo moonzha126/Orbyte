@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
+  AudioLines,
   Calendar,
   CalendarDays,
   CheckSquare,
@@ -20,13 +21,26 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo, OrbyteMark } from '../ui/BrandLogo';
+import { LanguageSwitcher } from '../ui/LanguageSwitcher';
 import { UserAvatar } from '../ui/UserAvatar';
 import { useFirebase } from '../../context/FirebaseContext';
+import { useLanguage } from '../../context/LanguageContext';
 import type { NavRoute, Organization, UserProfile } from '../../types/campus';
 
 interface NavItemConfig {
   id: NavRoute;
-  label: string;
+  labelKey:
+    | 'dashboard'
+    | 'divisions'
+    | 'myTasks'
+    | 'programs'
+    | 'events'
+    | 'calendar'
+    | 'documents'
+    | 'meetings'
+    | 'announcements'
+    | 'members'
+    | 'settings';
   icon: React.ReactNode;
   group: 'workspace' | 'management';
 }
@@ -34,61 +48,67 @@ interface NavItemConfig {
 const NAV_ITEMS: NavItemConfig[] = [
   {
     id: 'dashboard',
-    label: 'Dashboard',
+    labelKey: 'dashboard',
     icon: <LayoutDashboard className="h-[18px] w-[18px]" strokeWidth={1.85} />,
     group: 'workspace',
   },
   {
     id: 'divisions',
-    label: 'Divisions',
+    labelKey: 'divisions',
     icon: <Layers className="h-[18px] w-[18px]" strokeWidth={1.85} />,
     group: 'workspace',
   },
   {
     id: 'my-tasks',
-    label: 'My Tasks',
+    labelKey: 'myTasks',
     icon: <CheckSquare className="h-[18px] w-[18px]" strokeWidth={1.85} />,
     group: 'workspace',
   },
   {
     id: 'programs',
-    label: 'Programs',
+    labelKey: 'programs',
     icon: <FolderKanban className="h-[18px] w-[18px]" strokeWidth={1.85} />,
     group: 'workspace',
   },
   {
     id: 'events',
-    label: 'Events',
+    labelKey: 'events',
     icon: <CalendarDays className="h-[18px] w-[18px]" strokeWidth={1.85} />,
     group: 'workspace',
   },
   {
     id: 'calendar',
-    label: 'Calendar',
+    labelKey: 'calendar',
     icon: <Calendar className="h-[18px] w-[18px]" strokeWidth={1.85} />,
     group: 'workspace',
   },
   {
     id: 'documents',
-    label: 'Documents',
+    labelKey: 'documents',
     icon: <FileText className="h-[18px] w-[18px]" strokeWidth={1.85} />,
     group: 'workspace',
   },
   {
+    id: 'meetings',
+    labelKey: 'meetings',
+    icon: <AudioLines className="h-[18px] w-[18px]" strokeWidth={1.85} />,
+    group: 'workspace',
+  },
+  {
     id: 'announcements',
-    label: 'Announcements',
+    labelKey: 'announcements',
     icon: <Megaphone className="h-[18px] w-[18px]" strokeWidth={1.85} />,
     group: 'workspace',
   },
   {
     id: 'members',
-    label: 'Members',
+    labelKey: 'members',
     icon: <Users className="h-[18px] w-[18px]" strokeWidth={1.85} />,
     group: 'management',
   },
   {
     id: 'settings',
-    label: 'Org Settings',
+    labelKey: 'settings',
     icon: <Settings className="h-[18px] w-[18px]" strokeWidth={1.85} />,
     group: 'management',
   },
@@ -122,6 +142,7 @@ function OrganizationSwitcher({
   onAddOrganization: () => void;
   collapsed: boolean;
 }) {
+  const { dict, translateRole } = useLanguage();
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
@@ -156,7 +177,7 @@ function OrganizationSwitcher({
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="listbox"
-        title={collapsed ? `${activeOrganization.name} — Switch organization` : 'Switch organization'}
+        title={collapsed ? `${activeOrganization.name} — ${dict.nav.switchOrg}` : dict.nav.switchOrg}
         className={`flex items-center gap-2.5 rounded-[12px] border border-white/85 dark:border-white/14 bg-white/58 dark:bg-white/[0.06] backdrop-blur-xl text-left shadow-[0_6px_18px_-10px_rgba(64,78,120,0.20),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-none transition-colors hover:bg-white/82 dark:hover:bg-white/[0.12] hover:border-white dark:hover:border-white/25 cursor-pointer ${
           collapsed ? 'h-10 w-10 justify-center p-0' : 'w-full justify-between p-2'
         }`}
@@ -172,15 +193,15 @@ function OrganizationSwitcher({
               <div className="truncate text-xs font-semibold text-[#1a2136] dark:text-white">
                 {activeOrganization.name}
               </div>
-              <div className="truncate font-mono text-[10px] text-[#5e6c8a] dark:text-[#9aa4bd]">
-                {activeOrganization.currentUserRole}
+              <div className="truncate font-mono text-[10px] text-[#5e6c8a] dark:text-[#b2c0de]">
+                {translateRole(activeOrganization.currentUserRole)}
               </div>
             </div>
           ) : null}
         </div>
         {!collapsed ? (
           <ChevronDown
-            className={`h-4 w-4 shrink-0 text-[#5e6c8a] dark:text-[#9aa4bd] transition-transform duration-150 ${
+            className={`h-4 w-4 shrink-0 text-[#5e6c8a] dark:text-[#b2c0de] transition-transform duration-150 ${
               open ? 'rotate-180' : ''
             }`}
             aria-hidden="true"
@@ -191,13 +212,13 @@ function OrganizationSwitcher({
       {open ? (
         <div
           role="listbox"
-          aria-label="Select organization"
+          aria-label={dict.nav.switchOrg}
           className={`absolute z-[70] rounded-[16px] border border-white/90 dark:border-[#293550] bg-white/88 dark:bg-[#19243c]/95 backdrop-blur-2xl p-1.5 text-[#1a2136] dark:text-[#f1f4ff] shadow-[0_22px_50px_-14px_rgba(64,78,120,0.30),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_18px_48px_-12px_rgba(3,7,18,0.80)] ${
             collapsed ? 'left-[62px] top-0 w-60' : 'left-0 right-0 mt-1.5'
           }`}
         >
-          <div className="px-2.5 py-1 font-mono text-[10px] font-bold text-[#606d88] dark:text-[#7f8ba8]">
-            Organizations
+          <div className="px-2.5 py-1 font-mono text-[10px] font-bold text-[#606d88] dark:text-[#a8b6d4]">
+            {dict.nav.activeOrgs}
           </div>
           {organizations.map((org) => {
             const isSelected = org.id === activeOrganization.id;
@@ -220,12 +241,12 @@ function OrganizationSwitcher({
                 <div className="min-w-0">
                   <div className="truncate text-xs font-semibold">{org.name}</div>
                   <div className="truncate font-mono text-[10px] text-[#606d88] dark:text-[#95a0ba]">
-                    {org.currentUserRole} · {org.period}
+                    {translateRole(org.currentUserRole)} · {org.period}
                   </div>
                 </div>
                 {isSelected ? (
                   <span className="font-mono text-[10px] font-bold text-[#5271dc] dark:text-[#93c5fd] shrink-0">
-                    Active
+                    {dict.status.active}
                   </span>
                 ) : null}
               </button>
@@ -241,7 +262,7 @@ function OrganizationSwitcher({
               className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-xs font-medium text-[#4260ca] dark:text-[#93c5fd] hover:bg-[#5271dc]/[0.08] dark:hover:bg-white/[0.08] cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
-              Create or join org
+              {dict.nav.addOrg}
             </button>
           </div>
         </div>
@@ -307,6 +328,7 @@ function SidebarContent({
   onCloseMobile?: () => void;
 }) {
   const { signOutUser } = useFirebase();
+  const { dict } = useLanguage();
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -592,6 +614,7 @@ function SidebarContent({
 
   const renderRailItem = (item: NavItemConfig) => {
     const isActive = effectiveActiveRoute === item.id;
+    const label = dict.nav[item.labelKey];
     return (
       <button
         key={item.id}
@@ -604,12 +627,12 @@ function SidebarContent({
           onNavigate(item.id);
           onCloseMobile?.();
         }}
-        aria-label={item.label}
+        aria-label={label}
         aria-current={activeRoute === item.id ? 'page' : undefined}
         className={`group relative z-20 ml-0 flex h-[38px] items-center rounded-r-[22px] transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9b7bff] ${
           isActive
-            ? 'w-[98px] justify-center text-[#3b5bdb] dark:text-[#ffe28a] dark:drop-shadow-[0_0_8px_rgba(255,212,102,0.72)]'
-            : 'w-[58px] justify-center text-[#52607e] dark:text-[#b4c0dc] hover:bg-white/50 dark:hover:bg-[#202d48]/80 hover:text-[#1a2136] dark:hover:text-[#f1f4ff]'
+            ? 'w-[98px] justify-center text-[#3b5bdb] dark:text-[#fff275] dark:drop-shadow-[0_0_12px_rgba(255,228,77,0.92)]'
+            : 'w-[58px] justify-center text-[#52607e] dark:text-[#ced9f2] hover:bg-white/50 dark:hover:bg-[#202d48]/80 hover:text-[#1a2136] dark:hover:text-[#f1f4ff]'
         }`}
       >
         <span
@@ -626,7 +649,7 @@ function SidebarContent({
             isActive ? 'left-[108px]' : 'left-[74px]'
           }`}
         >
-          {item.label}
+          {label}
         </span>
       </button>
     );
@@ -634,6 +657,7 @@ function SidebarContent({
 
   const renderExpandedItem = (item: NavItemConfig) => {
     const isActive = effectiveActiveRoute === item.id;
+    const label = dict.nav[item.labelKey];
     return (
       <button
         key={item.id}
@@ -649,14 +673,14 @@ function SidebarContent({
         aria-current={activeRoute === item.id ? 'page' : undefined}
         className={`relative z-20 flex w-full items-center gap-3 rounded-r-[18px] rounded-l-[10px] px-3.5 py-2.5 text-sm whitespace-nowrap transition-colors duration-200 cursor-pointer ${
           isActive
-            ? 'font-semibold text-[#3b5bdb] dark:text-[#ffe28a] dark:drop-shadow-[0_0_8px_rgba(255,212,102,0.72)] pr-7'
-            : 'font-medium text-[#4b5875] dark:text-[#b4c0dc] hover:bg-white/45 dark:hover:bg-[#202d48]/75 hover:text-[#1a2136] dark:hover:text-[#f1f4ff]'
+            ? 'font-semibold text-[#3b5bdb] dark:text-[#fff275] dark:drop-shadow-[0_0_12px_rgba(255,228,77,0.92)] pr-7'
+            : 'font-medium text-[#4b5875] dark:text-[#ced9f2] hover:bg-white/45 dark:hover:bg-[#202d48]/75 hover:text-[#1a2136] dark:hover:text-[#f1f4ff]'
         }`}
       >
         <span className={`shrink-0 transition-transform duration-200 ${isActive ? 'scale-[1.06]' : ''}`} aria-hidden="true">
           {item.icon}
         </span>
-        <span className="truncate">{item.label}</span>
+        <span className="truncate">{label}</span>
       </button>
     );
   };
@@ -668,7 +692,7 @@ function SidebarContent({
         <button
           type="button"
           onClick={() => onNavigate('dashboard')}
-          title="Orbyte — Dashboard"
+          title={`Orbyte — ${dict.nav.dashboard}`}
           className="mb-4 flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] transition-transform duration-150 hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6d89e8]"
         >
           <OrbyteMark className="h-9 w-9" />
@@ -688,7 +712,7 @@ function SidebarContent({
         {/* Flush-left rounded-right icon rail navigation with calm gliding Liquid Glass lens */}
         <nav
           ref={navRef}
-          aria-label="Main Navigation"
+          aria-label={dict.common.mainNav}
           onPointerDown={handleNavPointerDown}
           onPointerMove={handleNavPointerMove}
           onPointerUp={handleNavPointerUp}
@@ -700,7 +724,7 @@ function SidebarContent({
             ref={lensRef}
             aria-hidden="true"
             style={{ opacity: 0, transformOrigin: 'left center' }}
-            className="pointer-events-none absolute left-0 top-0 z-10 w-[98px] rounded-r-[22px] bg-white/95 dark:bg-gradient-to-r dark:from-[#1f2945]/95 dark:via-[#262348]/90 dark:to-[#1a2845]/92 border-y border-r border-white/95 dark:border-[#ffbd69]/55 backdrop-blur-xl shadow-[6px_6px_22px_rgba(64,78,120,0.18),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[8px_0_26px_-6px_rgba(255,189,105,0.28),inset_0_1px_0_rgba(255,226,138,0.26)] will-change-transform data-[moving=true]:shadow-[8px_10px_28px_rgba(82,113,220,0.32),inset_0_1.5px_2px_rgba(255,255,255,1),0_0_0_1px_rgba(147,197,253,0.45)] dark:data-[moving=true]:shadow-[10px_0_32px_-4px_rgba(255,189,105,0.42),0_0_0_1px_rgba(255,212,102,0.58)]"
+            className="pointer-events-none absolute left-0 top-0 z-10 w-[98px] rounded-r-[22px] bg-white/95 dark:bg-gradient-to-r dark:from-[#1f2945]/95 dark:via-[#262348]/90 dark:to-[#1a2845]/92 border-y border-r border-white/95 dark:border-[#ffe44d]/70 backdrop-blur-xl shadow-[6px_6px_22px_rgba(64,78,120,0.18),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[8px_0_26px_-6px_rgba(255,189,105,0.28),inset_0_1px_0_rgba(255,226,138,0.26)] will-change-transform data-[moving=true]:shadow-[8px_10px_28px_rgba(82,113,220,0.32),inset_0_1.5px_2px_rgba(255,255,255,1),0_0_0_1px_rgba(147,197,253,0.45)] dark:data-[moving=true]:shadow-[10px_0_32px_-4px_rgba(255,189,105,0.42),0_0_0_1px_rgba(255,212,102,0.58)]"
           >
             {/* Subtle blue-violet chromatic dispersion sheen while gliding */}
             <span
@@ -722,8 +746,8 @@ function SidebarContent({
           <button
             type="button"
             onClick={() => onNavigate('profile')}
-            title={`${profile.fullName} — Profile & Preferences`}
-            aria-label="Open profile and preferences"
+            title={`${profile.fullName} — ${dict.nav.profile}`}
+            aria-label={dict.nav.profile}
             className={`relative rounded-[12px] p-[2px] transition-transform duration-150 hover:scale-105 cursor-pointer ${
               activeRoute === 'profile'
                 ? 'ring-2 ring-[#5271dc] dark:ring-[#93c5fd]'
@@ -744,8 +768,8 @@ function SidebarContent({
             <button
               type="button"
               onClick={() => void signOutUser()}
-              title="Sign Out"
-              aria-label="Sign Out"
+              title={dict.common.signOut}
+              aria-label={dict.common.signOut}
               className="flex h-7 w-7 items-center justify-center rounded-[8px] hover:bg-white/70 dark:hover:bg-white/[0.1] hover:text-[#1a2136] dark:hover:text-white transition-colors cursor-pointer"
             >
               <LogOut className="h-[15px] w-[15px]" />
@@ -753,8 +777,8 @@ function SidebarContent({
             <button
               type="button"
               onClick={() => setMoreOpen((prev) => !prev)}
-              title="More options"
-              aria-label="More options"
+              title={dict.common.moreOptions}
+              aria-label={dict.common.moreOptions}
               aria-expanded={moreOpen}
               className="flex h-7 w-7 items-center justify-center rounded-[8px] hover:bg-white/70 dark:hover:bg-white/[0.1] hover:text-[#1a2136] dark:hover:text-white transition-colors cursor-pointer"
             >
@@ -777,7 +801,7 @@ function SidebarContent({
                     className="flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-xs font-medium text-[#3f4b66] dark:text-[#d5dceb] hover:bg-[#5271dc]/[0.08] dark:hover:bg-white/[0.1] hover:text-[#1a2136] dark:hover:text-white cursor-pointer"
                   >
                     <PanelLeftOpen className="h-3.5 w-3.5 shrink-0" />
-                    <span>Expand sidebar</span>
+                    <span>{dict.common.expandSidebar}</span>
                   </button>
                 ) : null}
                 {onOpenLanding ? (
@@ -791,7 +815,7 @@ function SidebarContent({
                     className="flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-xs font-medium text-[#3f4b66] dark:text-[#d5dceb] hover:bg-[#5271dc]/[0.08] dark:hover:bg-white/[0.1] hover:text-[#1a2136] dark:hover:text-white cursor-pointer"
                   >
                     <Orbit className="h-3.5 w-3.5 shrink-0 text-[#5271dc] dark:text-[#93c5fd]" />
-                    <span>Landing Page</span>
+                    <span>{dict.nav.landingPage}</span>
                   </button>
                 ) : null}
                 <button
@@ -804,7 +828,7 @@ function SidebarContent({
                   className="flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-xs font-medium text-[#3f4b66] dark:text-[#d5dceb] hover:bg-[#5271dc]/[0.08] dark:hover:bg-white/[0.1] hover:text-[#1a2136] dark:hover:text-white cursor-pointer"
                 >
                   <Settings className="h-3.5 w-3.5 shrink-0" />
-                  <span>Org Settings</span>
+                  <span>{dict.nav.settings}</span>
                 </button>
               </div>
             ) : null}
@@ -833,7 +857,7 @@ function SidebarContent({
           <button
             type="button"
             onClick={onCloseMobile}
-            aria-label="Close navigation menu"
+            aria-label={dict.common.closeMenu}
             className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-white/80 dark:border-white/14 bg-white/55 dark:bg-transparent text-[#1a2136] dark:text-white hover:bg-white/80 dark:hover:bg-white/[0.1] cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -842,9 +866,9 @@ function SidebarContent({
           <button
             type="button"
             onClick={onToggleCollapse}
-            aria-label="Collapse to icon rail"
-            title="Collapse to icon rail"
-            className="hidden md:flex h-8 w-8 items-center justify-center rounded-[9px] text-[#5e6c8a] dark:text-[#9aa4bd] hover:bg-white/70 dark:hover:bg-white/[0.1] hover:text-[#1a2136] dark:hover:text-white cursor-pointer"
+            aria-label={dict.common.collapseSidebar}
+            title={dict.common.collapseSidebar}
+            className="hidden md:flex h-8 w-8 items-center justify-center rounded-[9px] text-[#5e6c8a] dark:text-[#b2c0de] hover:bg-white/70 dark:hover:bg-white/[0.1] hover:text-[#1a2136] dark:hover:text-white cursor-pointer"
           >
             <PanelLeftClose className="h-4 w-4" />
           </button>
@@ -865,7 +889,7 @@ function SidebarContent({
       {/* Navigation lists with shared calm gliding Liquid Glass lens */}
       <nav
         ref={navRef}
-        aria-label="Main Navigation"
+        aria-label={dict.common.mainNav}
         onPointerDown={handleNavPointerDown}
         onPointerMove={handleNavPointerMove}
         onPointerUp={handleNavPointerUp}
@@ -877,7 +901,7 @@ function SidebarContent({
           ref={lensRef}
           aria-hidden="true"
           style={{ opacity: 0, transformOrigin: 'center center' }}
-          className="pointer-events-none absolute left-2.5 right-4 top-0 z-10 rounded-r-[18px] rounded-l-[10px] bg-white/92 dark:bg-gradient-to-r dark:from-[#1f2945]/95 dark:via-[#262348]/90 dark:to-[#1a2845]/92 border border-white/95 dark:border-[#ffbd69]/55 backdrop-blur-xl shadow-[0_8px_22px_-8px_rgba(64,78,120,0.22),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_8px_26px_-8px_rgba(255,189,105,0.28),inset_0_1px_0_rgba(255,226,138,0.26)] will-change-transform data-[moving=true]:shadow-[0_12px_28px_-8px_rgba(82,113,220,0.34),inset_0_1.5px_2px_rgba(255,255,255,1),0_0_0_1px_rgba(147,197,253,0.45)] dark:data-[moving=true]:shadow-[0_12px_32px_-6px_rgba(255,189,105,0.42),0_0_0_1px_rgba(255,212,102,0.58)]"
+          className="pointer-events-none absolute left-2.5 right-4 top-0 z-10 rounded-r-[18px] rounded-l-[10px] bg-white/92 dark:bg-gradient-to-r dark:from-[#1f2945]/95 dark:via-[#262348]/90 dark:to-[#1a2845]/92 border border-white/95 dark:border-[#ffe44d]/70 backdrop-blur-xl shadow-[0_8px_22px_-8px_rgba(64,78,120,0.22),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_8px_26px_-8px_rgba(255,189,105,0.28),inset_0_1px_0_rgba(255,226,138,0.26)] will-change-transform data-[moving=true]:shadow-[0_12px_28px_-8px_rgba(82,113,220,0.34),inset_0_1.5px_2px_rgba(255,255,255,1),0_0_0_1px_rgba(147,197,253,0.45)] dark:data-[moving=true]:shadow-[0_12px_32px_-6px_rgba(255,189,105,0.42),0_0_0_1px_rgba(255,212,102,0.58)]"
         >
           <span
             className="pointer-events-none absolute inset-0 rounded-r-[18px] rounded-l-[10px] opacity-65"
@@ -890,15 +914,15 @@ function SidebarContent({
         </div>
 
         <div className="space-y-1">
-          <div className="px-3 pb-1 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[#6e7b97] dark:text-[#7f8ba8]">
-            Workspace
+          <div className="px-3 pb-1 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[#6e7b97] dark:text-[#a8b6d4]">
+            {dict.nav.workspace}
           </div>
           {workspaceItems.map(renderExpandedItem)}
         </div>
 
         <div className="space-y-1 border-t border-white/70 dark:border-[#293550] pt-4">
-          <div className="px-3 pb-1 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[#6e7b97] dark:text-[#7f8ba8]">
-            Management
+          <div className="px-3 pb-1 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[#6e7b97] dark:text-[#a8b6d4]">
+            {dict.nav.management}
           </div>
           {managementItems.map(renderExpandedItem)}
         </div>
@@ -916,7 +940,7 @@ function SidebarContent({
             className="flex w-full items-center gap-3 rounded-[10px] px-3 py-2 text-xs font-medium text-[#4b5875] dark:text-[#c2c9dc] hover:bg-white/60 dark:hover:bg-white/[0.09] hover:text-[#1a2136] dark:hover:text-white transition-colors cursor-pointer"
           >
             <Orbit className="h-4 w-4 shrink-0 text-[#5271dc] dark:text-[#93c5fd]" aria-hidden="true" />
-            <span className="truncate">Landing Page</span>
+            <span className="truncate">{dict.nav.landingPage}</span>
           </button>
         ) : null}
 
@@ -944,8 +968,8 @@ function SidebarContent({
               <div className="truncate text-xs font-semibold text-[#1a2136] dark:text-white">
                 {profile.fullName}
               </div>
-              <div className="truncate font-mono text-[10px] text-[#5e6c8a] dark:text-[#9aa4bd]">
-                Profile &amp; Theme
+              <div className="truncate font-mono text-[10px] text-[#5e6c8a] dark:text-[#b2c0de]">
+                {dict.nav.profileTheme}
               </div>
             </div>
           </button>
@@ -953,9 +977,9 @@ function SidebarContent({
           <button
             type="button"
             onClick={() => void signOutUser()}
-            title="Sign Out"
-            aria-label="Sign Out"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[#5e6c8a] dark:text-[#9aa4bd] hover:bg-white/70 dark:hover:bg-white/[0.1] hover:text-[#1a2136] dark:hover:text-white transition-colors cursor-pointer"
+            title={dict.common.signOut}
+            aria-label={dict.common.signOut}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[#5e6c8a] dark:text-[#b2c0de] hover:bg-white/70 dark:hover:bg-white/[0.1] hover:text-[#1a2136] dark:hover:text-white transition-colors cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
           </button>
@@ -966,6 +990,8 @@ function SidebarContent({
 }
 
 export function Sidebar(props: SidebarProps) {
+  const { dict, language } = useLanguage();
+  const isId = language === 'id';
   return (
     <>
       {/* Desktop & Tablet sticky frosted Liquid Glass sidebar (overflow-visible so active tab protrudes!) */}
@@ -994,11 +1020,11 @@ export function Sidebar(props: SidebarProps) {
           className="fixed inset-0 z-50 md:hidden"
           role="dialog"
           aria-modal="true"
-          aria-label="Navigation menu"
+          aria-label={dict.common.mainNav}
         >
           <button
             type="button"
-            aria-label="Close navigation backdrop"
+            aria-label={dict.common.closeMenu}
             onClick={props.onCloseMobile}
             className="absolute inset-0 bg-[#1a223f]/35 dark:bg-[#0b1020]/75 backdrop-blur-xs cursor-pointer"
           />
@@ -1016,6 +1042,12 @@ export function Sidebar(props: SidebarProps) {
               showCloseButton
               onCloseMobile={props.onCloseMobile}
             />
+            <div className="shrink-0 border-t border-[var(--border-subtle)] bg-white/50 dark:bg-[#0d1424]/70 px-4 py-3 flex items-center justify-between gap-2">
+              <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                {isId ? 'Bahasa' : 'Language'}
+              </span>
+              <LanguageSwitcher direction="up" />
+            </div>
           </aside>
         </div>
       ) : null}

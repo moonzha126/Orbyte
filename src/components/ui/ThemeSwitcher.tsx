@@ -1,13 +1,8 @@
 import React from 'react';
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { useLanguage } from '../../context/LanguageContext';
 import type { ThemePreference } from '../../types/campus';
-
-const THEME_OPTIONS: { id: ThemePreference; label: string; icon: React.ReactNode }[] = [
-  { id: 'light', label: 'Light', icon: <Sun className="h-3.5 w-3.5" aria-hidden="true" /> },
-  { id: 'dark', label: 'Dark', icon: <Moon className="h-3.5 w-3.5" aria-hidden="true" /> },
-  { id: 'system', label: 'System', icon: <Monitor className="h-3.5 w-3.5" aria-hidden="true" /> },
-];
 
 export interface ThemeSwitcherProps {
   compact?: boolean;
@@ -15,14 +10,21 @@ export interface ThemeSwitcherProps {
 
 export function ThemeSwitcher({ compact = false }: ThemeSwitcherProps) {
   const { preference, setPreference } = useTheme();
+  const { dict } = useLanguage();
+
+  const themeOptions: { id: ThemePreference; label: string; icon: React.ReactNode }[] = [
+    { id: 'light', label: dict.theme.light, icon: <Sun className="h-3.5 w-3.5" aria-hidden="true" /> },
+    { id: 'dark', label: dict.theme.dark, icon: <Moon className="h-3.5 w-3.5" aria-hidden="true" /> },
+    { id: 'system', label: dict.theme.system, icon: <Monitor className="h-3.5 w-3.5" aria-hidden="true" /> },
+  ];
 
   return (
     <div
       role="radiogroup"
-      aria-label="Theme preference"
+      aria-label={dict.theme.preference}
       className="inline-flex items-center gap-0.5 rounded-[12px] border border-white/75 dark:border-[#293550] bg-white/45 dark:bg-[#0f172a]/85 backdrop-blur-xl p-1 shadow-[inset_0_1px_2px_rgba(64,78,120,0.06)] dark:shadow-none shrink-0"
     >
-      {THEME_OPTIONS.map((option) => {
+      {themeOptions.map((option) => {
         const isActive = preference === option.id;
         return (
           <button
@@ -30,8 +32,8 @@ export function ThemeSwitcher({ compact = false }: ThemeSwitcherProps) {
             type="button"
             role="radio"
             aria-checked={isActive}
-            aria-label={`${option.label} theme`}
-            title={`${option.label} theme`}
+            aria-label={option.label}
+            title={option.label}
             onClick={() => setPreference(option.id)}
             className={`inline-flex items-center justify-center gap-1.5 rounded-[9px] font-medium whitespace-nowrap cursor-pointer transition-all duration-150 ${
               compact ? 'h-8 w-8' : 'h-8 px-2.5 text-xs'

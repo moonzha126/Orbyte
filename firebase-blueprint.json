@@ -16,6 +16,17 @@
       },
       "required": ["uid", "fullName", "initials", "createdAt", "updatedAt"]
     },
+    "PlatformAdmin": {
+      "title": "PlatformAdmin",
+      "description": "Explicitly provisioned platform administrator record (managed out-of-band via Firebase Console/IAM only; never granted by email string alone).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["platform_admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid"]
+    },
     "UserPrivateInfo": {
       "title": "UserPrivateInfo",
       "description": "Isolated PII record for a user (owner and admin only).",
@@ -141,9 +152,11 @@
         "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 80 },
         "description": { "type": "string", "maxLength": 400 },
+        "coordinatorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
         "coordinatorName": { "type": "string", "maxLength": 120 },
         "accentTone": { "type": "string", "enum": ["violet", "pink", "mint", "yellow"] },
         "memberCount": { "type": "integer" },
+        "archivedAt": { "type": "string", "format": "date-time" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -228,7 +241,12 @@
         "name": { "type": "string", "minLength": 2, "maxLength": 120 },
         "description": { "type": "string", "maxLength": 600 },
         "period": { "type": "string", "maxLength": 60 },
+        "picUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
         "picName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "divisionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "kpiTarget": { "type": "number" },
+        "kpiCurrent": { "type": "number" },
+        "archivedAt": { "type": "string", "format": "date-time" },
         "status": { "type": "string", "enum": ["planning", "active", "completed"] },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -254,6 +272,7 @@
         "eventLeaderName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "eventLeaderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "committeeCount": { "type": "integer" },
+        "archivedAt": { "type": "string", "format": "date-time" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -296,6 +315,10 @@
         "contextType": { "type": "string", "enum": ["organization", "program", "event"] },
         "contextName": { "type": "string", "minLength": 1, "maxLength": 140 },
         "divisionName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "divisionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "programId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "eventId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "assigneeUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -315,6 +338,9 @@
         "category": { "type": "string", "enum": ["Proposal", "Meeting Minutes", "Administrative Letter", "Guidelines", "Event Asset", "Archive"] },
         "contextType": { "type": "string", "enum": ["organization", "program", "event"] },
         "contextName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "divisionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "programId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "eventId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
         "visibility": { "type": "string", "enum": ["All Members", "Coordinators & Core", "Committee Only"] },
         "fileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "originalName": { "type": "string", "minLength": 1, "maxLength": 240 },
@@ -324,6 +350,9 @@
         "fileSize": { "type": "string", "minLength": 1, "maxLength": 32 },
         "uploadedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "version": { "type": "integer" },
+        "archivedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -347,9 +376,99 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "organizationId", "title", "summary", "authorUid", "authorName", "authorRole", "audience", "pinned", "createdAt", "updatedAt"]
+    },
+    "MeetingRecord": {
+      "title": "MeetingRecord",
+      "description": "AI Meeting Intelligence record containing metadata, privacy visibility, transcript segments, grounded AI summary, and infographic blueprint.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Org Meeting", "Division Sync", "Event Committee", "Class / Lecture", "Workshop", "Other"] },
+        "meetingDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "language": { "type": "string", "enum": ["id", "en", "mixed"] },
+        "visibility": { "type": "string", "enum": ["All Members", "Coordinators & Core", "Private (Host Only)"] },
+        "consentConfirmed": { "type": "boolean" },
+        "consentConfirmedAt": { "type": "string", "maxLength": 40 },
+        "participantsNote": { "type": "string", "maxLength": 300 },
+        "linkedProgramId": { "type": "string", "maxLength": 128 },
+        "linkedProgramName": { "type": "string", "maxLength": 140 },
+        "linkedEventId": { "type": "string", "maxLength": 128 },
+        "linkedEventName": { "type": "string", "maxLength": 140 },
+        "mediaFileId": { "type": "string", "maxLength": 128 },
+        "mediaName": { "type": "string", "maxLength": 240 },
+        "mediaMimeType": { "type": "string", "maxLength": 120 },
+        "mediaKind": { "type": "string", "enum": ["audio", "video", "none"] },
+        "mediaSizeBytes": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "status": { "type": "string", "enum": ["draft", "uploading", "transcribing", "summarizing", "ready", "error"] },
+        "statusMessage": { "type": "string", "maxLength": 500 },
+        "transcriptionModel": { "type": "string", "maxLength": 64 },
+        "summaryModel": { "type": "string", "maxLength": 64 },
+        "transcriptSegments": { "type": "array", "maxItems": 300 },
+        "transcriptEdited": { "type": "boolean" },
+        "summary": { "type": "object" },
+        "infographic": { "type": "object" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "title", "category", "meetingDate", "language", "visibility", "consentConfirmed", "mediaKind", "mediaSizeBytes", "durationSeconds", "status", "transcriptSegments", "transcriptEdited", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "OrgNotification": {
+      "title": "OrgNotification",
+      "description": "Append-only organization activity notification broadcast in real time when owners or members update the organization, programs, events, tasks, divisions, announcements, or members.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": {
+          "type": "string",
+          "enum": ["organization", "program", "event", "task", "division", "announcement", "meeting", "member"]
+        },
+        "action": {
+          "type": "string",
+          "enum": ["created", "updated", "deleted", "status_changed", "joined", "left"]
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "detail": { "type": "string", "maxLength": 240 },
+        "targetRoute": {
+          "type": "string",
+          "enum": ["dashboard", "divisions", "my-tasks", "programs", "events", "calendar", "documents", "meetings", "announcements", "members", "settings"]
+        },
+        "targetId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "audienceScope": { "type": "string", "enum": ["org", "core", "division", "event", "direct"] },
+        "targetDivisionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "targetEventId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "targetUids": { "type": "array", "maxItems": 20, "items": { "type": "string", "minLength": 1, "maxLength": 128 } },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "actorRole": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "category", "action", "title", "targetRoute", "audienceScope", "actorUid", "actorName", "actorRole", "createdAt"]
+    },
+    "NotificationReadState": {
+      "title": "NotificationReadState",
+      "description": "Cross-device per-user notification read state for an organization.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastReadAt": { "type": "string", "format": "date-time" },
+        "readIds": { "type": "array", "maxItems": 100, "items": { "type": "string", "minLength": 1, "maxLength": 128 } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "orgId", "readIds", "updatedAt"]
     }
   },
   "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/PlatformAdmin" },
+      "description": "Explicitly provisioned platform administrators (read self/admin only, client writes denied)."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Public-safe display profile for signed-in users (owner/admin readable)."
@@ -361,6 +480,10 @@
     "/users/{userId}/memberships/{orgId}": {
       "schema": { "$ref": "#/entities/UserMembership" },
       "description": "Per-user organization membership index synced atomically."
+    },
+    "/users/{userId}/notificationState/{orgId}": {
+      "schema": { "$ref": "#/entities/NotificationReadState" },
+      "description": "Per-user cross-device notification read state scoped to an organization."
     },
     "/orgInvites/{inviteCode}": {
       "schema": { "$ref": "#/entities/OrgInvite" },
@@ -421,6 +544,14 @@
     "/organizations/{orgId}/announcements/{announcementId}": {
       "schema": { "$ref": "#/entities/AnnouncementItem" },
       "description": "Official organization announcements."
+    },
+    "/organizations/{orgId}/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/MeetingRecord" },
+      "description": "AI Meeting Intelligence archive records linked to authenticated media files."
+    },
+    "/organizations/{orgId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/OrgNotification" },
+      "description": "Real-time organization activity notifications visible to verified organization members."
     }
   }
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
   Download,
   Eye,
   FileText,
@@ -27,12 +28,13 @@ import {
   TableRow,
 } from './ui/Table';
 import { useFirebase } from '../context/FirebaseContext';
+import { useLanguage } from '../context/LanguageContext';
 import {
+  archiveDocument,
   deleteDocument,
   fetchDocumentBlob,
   uploadDocumentFile,
 } from '../services/campusService';
-import { formatShortDate } from '../data/mockData';
 import {
   isManagerRole,
   type CampusEvent,
@@ -86,6 +88,8 @@ export function DocumentsModule({
   onDocumentsChange,
 }: DocumentsModuleProps) {
   const { user, profile, getIdToken } = useFirebase();
+  const { dict, language, fmt, translateCategory, formatShortDate } = useLanguage();
+  const isId = language === 'id';
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
   const [selectedFolder, setSelectedFolder] = useState('all');
@@ -175,11 +179,11 @@ export function DocumentsModule({
     e.preventDefault();
     if (!user || !profile) return;
     if (!selectedFile) {
-      setActionError('Choose a file to upload.');
+      setActionError(isId ? 'Pilih file untuk diunggah.' : 'Choose a file to upload.');
       return;
     }
     if (selectedFile.size > 25 * 1024 * 1024) {
-      setActionError('File exceeds the 25 MB maximum upload size.');
+      setActionError(isId ? 'Ukuran file melebihi batas maksimum 25 MB.' : 'File exceeds the 25 MB maximum upload size.');
       return;
     }
 
@@ -188,6 +192,10 @@ export function DocumentsModule({
     setActionNotice(null);
     try {
       const idToken = await getIdToken();
+      const matchedProgram =
+        contextType === 'program' ? programs.find((p) => p.name === contextName) : undefined;
+      const matchedEvent =
+        contextType === 'event' ? events.find((ev) => ev.name === contextName) : undefined;
       const created = await uploadDocumentFile(organization.id, user, profile, idToken, {
         file: selectedFile,
         title: title.trim() || selectedFile.name,
@@ -196,14 +204,20 @@ export function DocumentsModule({
         category: docCategory,
         contextType,
         contextName: contextName.trim() || organization.name,
+        programId: matchedProgram?.id,
+        eventId: matchedEvent?.id,
         visibility,
       });
       onDocumentsChange([created, ...documents]);
       setUploadOpen(false);
       resetUploadForm();
-      setActionNotice(`Uploaded "${created.originalName}" to ${created.folder}.`);
+      setActionNotice(
+        isId
+          ? `"${created.originalName}" diunggah ke ${created.folder}.`
+          : `Uploaded "${created.originalName}" to ${created.folder}.`,
+      );
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'File upload failed.');
+      setActionError(err instanceof Error ? err.message : isId ? 'Gagal mengunggah file.' : 'File upload failed.');
     } finally {
       setUploading(false);
     }
@@ -214,7 +228,13 @@ export function DocumentsModule({
     setActionError(null);
     try {
       const idToken = await getIdToken();
-      const blob = await fetchDocumentBlob(docItem.fileId, idToken, 'download');
+      const blob = await fetchDocumentBlob(
+        docItem.fileId,
+        idToken,
+        'download',
+        organization.id,
+        docItem.id,
+      );
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
@@ -224,7 +244,7 @@ export function DocumentsModule({
       anchor.remove();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to download file.');
+      setActionError(err instanceof Error ? err.message : isId ? 'Tidak dapat mengunduh file.' : 'Unable to download file.');
     } finally {
       setBusyDocId(null);
     }
@@ -248,7 +268,13 @@ export function DocumentsModule({
     }
     try {
       const idToken = await getIdToken();
-      const blob = await fetchDocumentBlob(docItem.fileId, idToken, 'preview');
+      const blob = await fetchDocumentBlob(
+        docItem.fileId,
+        idToken,
+        'preview',
+        organization.id,
+        docItem.id,
+      );
       if (
         docItem.mimeType.startsWith('text/') ||
         ['TXT', 'MD', 'CSV'].includes(docItem.fileType.toUpperCase())
@@ -259,10 +285,54 @@ export function DocumentsModule({
         setPreviewUrl(URL.createObjectURL(blob));
       }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to preview file.');
+      setActionError(err instanceof Error ? err.message : isId ? 'Tidak dapat mempratinjau file.' : 'Unable to preview file.');
       setPreviewDoc(null);
     } finally {
       setPreviewLoading(false);
+    }
+  };
+
+  const handleArchiveToggle = async (docItem: DocumentItem) => {
+    if (!user) return;
+    const willArchive = !docItem.archivedAt;
+    setBusyDocId(docItem.id);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      await archiveDocument(organization.id, docItem, willArchive, user.uid);
+      const nextVersion = Math.max(1, (docItem.version ?? 1) + 1);
+      onDocumentsChange(
+        documents.map((d) =>
+          d.id === docItem.id
+            ? {
+                ...d,
+                archivedAt: willArchive ? new Date().toISOString() : undefined,
+                version: nextVersion,
+                updatedByUid: user.uid,
+                updatedAt: new Date().toISOString(),
+              }
+            : d,
+        ),
+      );
+      setActionNotice(
+        willArchive
+          ? isId
+            ? `"${docItem.title}" diarsipkan.`
+            : `Archived "${docItem.title}".`
+          : isId
+          ? `"${docItem.title}" dipulihkan.`
+          : `Restored "${docItem.title}".`,
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : isId
+          ? 'Gagal memperbarui status arsip.'
+          : 'Unable to update archive status.',
+      );
+    } finally {
+      setBusyDocId(null);
     }
   };
 
@@ -275,10 +345,10 @@ export function DocumentsModule({
       await deleteDocument(organization.id, docItem, idToken);
       onDocumentsChange(documents.filter((d) => d.id !== docItem.id));
       if (previewDoc?.id === docItem.id) closePreview();
-      setActionNotice(`Removed "${docItem.title}".`);
+      setActionNotice(isId ? `"${docItem.title}" dihapus.` : `Removed "${docItem.title}".`);
       setConfirmDeleteDoc(null);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to delete document.');
+      setActionError(err instanceof Error ? err.message : isId ? 'Tidak dapat menghapus dokumen.' : 'Unable to delete document.');
     } finally {
       setBusyDocId(null);
     }
@@ -300,9 +370,9 @@ export function DocumentsModule({
 
   return (
     <PageContainer
-      meta={`${organization.name} · Shared Team Drive`}
-      title="Documents"
-      description="Upload, organize, preview, and download organization files in one shared workspace instead of Google Drive."
+      meta={`${organization.name} · ${isId ? 'Drive Tim Bersama' : 'Shared Team Drive'}`}
+      title={dict.documents.title}
+      description={dict.documents.subtitle}
       action={
         <Button
           variant="accent"
@@ -313,7 +383,7 @@ export function DocumentsModule({
           }}
         >
           <Upload className="h-4 w-4" />
-          Upload File
+          {dict.documents.uploadDoc}
         </Button>
       }
     >
@@ -326,7 +396,7 @@ export function DocumentsModule({
           <button
             type="button"
             onClick={() => setActionError(null)}
-            aria-label="Dismiss error"
+            aria-label={dict.common.dismiss}
             className="cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
@@ -343,7 +413,7 @@ export function DocumentsModule({
           <button
             type="button"
             onClick={() => setActionNotice(null)}
-            aria-label="Dismiss notice"
+            aria-label={dict.common.dismiss}
             className="cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
@@ -363,7 +433,7 @@ export function DocumentsModule({
           }`}
         >
           <Folder className="h-3.5 w-3.5" />
-          All Files ({documents.length})
+          {isId ? 'Semua File' : 'All Files'} ({documents.length})
         </button>
         {folders.map((folderName) => {
           const count = documents.filter((d) => d.folder === folderName).length;
@@ -389,19 +459,19 @@ export function DocumentsModule({
         <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] p-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             <Select
-              aria-label="Filter by document category"
+              aria-label={dict.documents.allCategories}
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               options={[
-                { value: 'all', label: 'All categories' },
-                ...CATEGORIES.map((c) => ({ value: c, label: c })),
+                { value: 'all', label: dict.documents.allCategories },
+                ...CATEGORIES.map((c) => ({ value: c, label: translateCategory(c) })),
               ]}
               className="h-9 text-xs sm:w-48"
             />
             <div className="inline-flex rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] p-0.5">
               <button
                 type="button"
-                aria-label="List view"
+                aria-label={isId ? 'Tampilan daftar' : 'List view'}
                 onClick={() => setViewMode('list')}
                 className={`p-1.5 rounded-[6px] cursor-pointer ${
                   viewMode === 'list' ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
@@ -411,7 +481,7 @@ export function DocumentsModule({
               </button>
               <button
                 type="button"
-                aria-label="Grid view"
+                aria-label={isId ? 'Tampilan kisi' : 'Grid view'}
                 onClick={() => setViewMode('grid')}
                 className={`p-1.5 rounded-[6px] cursor-pointer ${
                   viewMode === 'grid' ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
@@ -423,7 +493,7 @@ export function DocumentsModule({
           </div>
           <SearchInput
             containerClassName="w-full sm:w-64"
-            placeholder="Search files, folders, uploader..."
+            placeholder={dict.documents.searchPlaceholder}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="h-9 text-xs"
@@ -434,13 +504,31 @@ export function DocumentsModule({
           <div className="p-8">
             <EmptyState
               icon={<FileText className="h-5 w-5" />}
-              title={documents.length === 0 ? 'Your shared Drive is empty' : 'No matching documents'}
+              title={
+                documents.length === 0
+                  ? isId
+                    ? 'Drive bersama masih kosong'
+                    : 'Your shared Drive is empty'
+                  : dict.documents.noDocs
+              }
               description={
                 documents.length === 0
-                  ? 'Upload proposals, meeting minutes, spreadsheets, or event assets for your teammates.'
-                  : 'Clear your filters or upload a new file into this folder.'
+                  ? isId
+                    ? 'Unggah proposal, notulen rapat, spreadsheet, atau aset acara untuk tim.'
+                    : 'Upload proposals, meeting minutes, spreadsheets, or event assets for your teammates.'
+                  : isId
+                    ? 'Hapus filter atau unggah file baru ke folder ini.'
+                    : 'Clear your filters or upload a new file into this folder.'
               }
-              actionLabel={documents.length === 0 ? 'Upload First File' : 'Reset Filters'}
+              actionLabel={
+                documents.length === 0
+                  ? isId
+                    ? 'Unggah File Pertama'
+                    : 'Upload First File'
+                  : isId
+                    ? 'Reset Filter'
+                    : 'Reset Filters'
+              }
               onAction={() => {
                 if (documents.length === 0) {
                   setUploadOpen(true);
@@ -456,13 +544,13 @@ export function DocumentsModule({
           <TableContainer>
             <TableHead>
               <tr>
-                <TableHeaderCell>Document</TableHeaderCell>
-                <TableHeaderCell>Folder</TableHeaderCell>
-                <TableHeaderCell>Category</TableHeaderCell>
-                <TableHeaderCell>Visibility</TableHeaderCell>
-                <TableHeaderCell>Updated</TableHeaderCell>
-                <TableHeaderCell className="text-right">Size</TableHeaderCell>
-                <TableHeaderCell className="text-right">Actions</TableHeaderCell>
+                <TableHeaderCell>{isId ? 'Dokumen' : 'Document'}</TableHeaderCell>
+                <TableHeaderCell>{dict.documents.folder}</TableHeaderCell>
+                <TableHeaderCell>{dict.common.category}</TableHeaderCell>
+                <TableHeaderCell>{dict.common.visibility}</TableHeaderCell>
+                <TableHeaderCell>{dict.common.updated}</TableHeaderCell>
+                <TableHeaderCell className="text-right">{dict.documents.fileSize}</TableHeaderCell>
+                <TableHeaderCell className="text-right">{dict.common.actions}</TableHeaderCell>
               </tr>
             </TableHead>
             <TableBody>
@@ -477,11 +565,21 @@ export function DocumentsModule({
                           {docItem.fileType}
                         </span>
                         <div className="min-w-0">
-                          <div className="font-medium text-[var(--text-primary)] truncate">
-                            {docItem.title}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-[var(--text-primary)] truncate">
+                              {docItem.title}
+                            </span>
+                            {docItem.version && docItem.version > 1 ? (
+                              <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                                v{docItem.version}
+                              </span>
+                            ) : null}
+                            {docItem.archivedAt ? (
+                              <Badge tone="neutral">{isId ? 'Arsip' : 'Archived'}</Badge>
+                            ) : null}
                           </div>
                           <div className="font-mono text-[11px] text-[var(--text-muted)] truncate">
-                            By {docItem.uploadedBy} · {docItem.contextName}
+                            {dict.documents.uploadedBy} {docItem.uploadedBy} · {docItem.contextName}
                           </div>
                         </div>
                       </div>
@@ -490,11 +588,11 @@ export function DocumentsModule({
                       {docItem.folder}
                     </TableCell>
                     <TableCell className="text-xs text-[var(--text-secondary)] whitespace-nowrap">
-                      {docItem.category}
+                      {translateCategory(docItem.category)}
                     </TableCell>
                     <TableCell>
                       <Badge tone="neutral" icon={<Lock className="h-3 w-3" />}>
-                        {docItem.visibility}
+                        {translateCategory(docItem.visibility)}
                       </Badge>
                     </TableCell>
                     <TableCell className="font-mono text-xs tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
@@ -508,8 +606,8 @@ export function DocumentsModule({
                         {isPreviewable(docItem.mimeType, docItem.fileType) ? (
                           <button
                             type="button"
-                            title="Preview file"
-                            aria-label={`Preview ${docItem.title}`}
+                            title={dict.common.preview}
+                            aria-label={`${dict.common.preview} ${docItem.title}`}
                             disabled={busy}
                             onClick={() => void handlePreview(docItem)}
                             className="p-1.5 rounded-[6px] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
@@ -519,8 +617,8 @@ export function DocumentsModule({
                         ) : null}
                         <button
                           type="button"
-                          title="Download file"
-                          aria-label={`Download ${docItem.title}`}
+                          title={dict.common.download}
+                          aria-label={`${dict.common.download} ${docItem.title}`}
                           disabled={busy}
                           onClick={() => void handleDownload(docItem)}
                           className="p-1.5 rounded-[6px] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
@@ -528,16 +626,36 @@ export function DocumentsModule({
                           <Download className="h-3.5 w-3.5" />
                         </button>
                         {canDelete ? (
-                          <button
-                            type="button"
-                            title="Delete file"
-                            aria-label={`Delete ${docItem.title}`}
-                            disabled={busy}
-                            onClick={() => setConfirmDeleteDoc(docItem)}
-                            className="p-1.5 rounded-[6px] border border-[var(--border-default)] text-[var(--status-high-text)] hover:border-[var(--status-high-border)] hover:bg-[var(--status-high-bg)] cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              title={
+                                docItem.archivedAt
+                                  ? isId
+                                    ? 'Pulihkan Dokumen'
+                                    : 'Restore Document'
+                                  : isId
+                                  ? 'Arsipkan Dokumen'
+                                  : 'Archive Document'
+                              }
+                              aria-label={`${docItem.archivedAt ? 'Restore' : 'Archive'} ${docItem.title}`}
+                              disabled={busy}
+                              onClick={() => void handleArchiveToggle(docItem)}
+                              className="p-1.5 rounded-[6px] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+                            >
+                              <Archive className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title={dict.common.delete}
+                              aria-label={`${dict.common.delete} ${docItem.title}`}
+                              disabled={busy}
+                              onClick={() => setConfirmDeleteDoc(docItem)}
+                              className="p-1.5 rounded-[6px] border border-[var(--border-default)] text-[var(--status-high-text)] hover:border-[var(--status-high-border)] hover:bg-[var(--status-high-bg)] cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
                         ) : null}
                       </div>
                     </TableCell>
@@ -567,10 +685,10 @@ export function DocumentsModule({
                         {docItem.title}
                       </h3>
                       <p className="font-mono text-xs text-[var(--text-muted)] truncate">
-                        {docItem.folder} · {docItem.category}
+                        {docItem.folder} · {translateCategory(docItem.category)}
                       </p>
                       <p className="text-[13px] text-[var(--text-secondary)] truncate">
-                        By {docItem.uploadedBy} · {formatShortDate(docItem.updatedAt)}
+                        {dict.documents.uploadedBy} {docItem.uploadedBy} · {formatShortDate(docItem.updatedAt)}
                       </p>
                     </div>
                   </div>
@@ -579,18 +697,18 @@ export function DocumentsModule({
                       {isPreviewable(docItem.mimeType, docItem.fileType) ? (
                         <Button variant="outline" size="sm" disabled={busy} onClick={() => void handlePreview(docItem)}>
                           <Eye className="h-3.5 w-3.5" />
-                          View
+                          {dict.common.preview}
                         </Button>
                       ) : null}
                       <Button variant="secondary" size="sm" disabled={busy} onClick={() => void handleDownload(docItem)}>
                         <Download className="h-3.5 w-3.5" />
-                        Save
+                        {dict.common.download}
                       </Button>
                     </div>
                     {canDelete ? (
                       <button
                         type="button"
-                        aria-label={`Delete ${docItem.title}`}
+                        aria-label={`${dict.common.delete} ${docItem.title}`}
                         disabled={busy}
                         onClick={() => setConfirmDeleteDoc(docItem)}
                         className="p-1.5 rounded-[6px] text-[var(--status-high-text)] hover:bg-[var(--status-high-bg)] cursor-pointer"
@@ -616,7 +734,7 @@ export function DocumentsModule({
         >
           <button
             type="button"
-            aria-label="Close upload dialog"
+            aria-label={dict.common.close}
             onClick={() => setUploadOpen(false)}
             className="absolute inset-0 bg-[#191720]/65 dark:bg-[#0b1020]/78 backdrop-blur-xs cursor-pointer"
           />
@@ -626,15 +744,15 @@ export function DocumentsModule({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 id="upload-doc-title" className="font-display text-xl font-bold">
-                    Upload File to Drive
+                    {isId ? 'Unggah File ke Drive' : 'Upload File to Drive'}
                   </h2>
                   <p className="text-xs text-[var(--text-muted)]">
-                    PDF, Office docs, spreadsheets, slides, text, images, or ZIP (max 25 MB).
+                    {dict.documents.maxSizeNote}
                   </p>
                 </div>
                 <button
                   type="button"
-                  aria-label="Close dialog"
+                  aria-label={dict.common.close}
                   onClick={() => setUploadOpen(false)}
                   className="p-1.5 rounded-[8px] border border-[var(--border-default)] hover:border-[var(--border-strong)] cursor-pointer"
                 >
@@ -673,43 +791,47 @@ export function DocumentsModule({
                   <div className="space-y-0.5">
                     <div className="text-sm font-semibold">{selectedFile.name}</div>
                     <div className="font-mono text-xs text-[var(--text-muted)]">
-                      {(selectedFile.size / 1024).toFixed(1)} KB · Click to change
+                      {(selectedFile.size / 1024).toFixed(1)} KB · {isId ? 'Klik untuk mengganti' : 'Click to change'}
                     </div>
                   </div>
                 ) : (
                   <div className="space-y-0.5">
-                    <div className="text-sm font-semibold">Drop a file here or click to browse</div>
-                    <div className="text-xs text-[var(--text-muted)]">Shared with members based on visibility</div>
+                    <div className="text-sm font-semibold">
+                      {isId ? 'Tarik file ke sini atau klik untuk memilih' : 'Drop a file here or click to browse'}
+                    </div>
+                    <div className="text-xs text-[var(--text-muted)]">
+                      {isId ? 'Dibagikan sesuai pengaturan visibilitas' : 'Shared with members based on visibility'}
+                    </div>
                   </div>
                 )}
               </div>
 
               <Input
-                label="Document Title"
+                label={isId ? 'Judul Dokumen' : 'Document Title'}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Tech Week Final Proposal"
+                placeholder={isId ? 'mis. Proposal Final Tech Week' : 'e.g. Tech Week Final Proposal'}
               />
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Input
-                  label="Folder"
+                  label={dict.documents.folder}
                   value={folder}
                   onChange={(e) => setFolder(e.target.value)}
                   placeholder="General"
-                  helperText="Use existing or type a new folder."
+                  helperText={isId ? 'Gunakan folder yang ada atau ketik nama baru.' : 'Use existing or type a new folder.'}
                 />
                 <Select
-                  label="Category"
+                  label={dict.common.category}
                   value={docCategory}
                   onChange={(e) => setDocCategory(e.target.value as DocumentCategory)}
-                  options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+                  options={CATEGORIES.map((c) => ({ value: c, label: translateCategory(c) }))}
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Select
-                  label="Context Type"
+                  label={isId ? 'Tipe Konteks' : 'Context Type'}
                   value={contextType}
                   onChange={(e) => {
                     const next = e.target.value as TaskContextType;
@@ -719,13 +841,13 @@ export function DocumentsModule({
                     if (next === 'event') setContextName(events[0]?.name ?? organization.name);
                   }}
                   options={[
-                    { value: 'organization', label: 'Organization' },
-                    { value: 'program', label: 'Program' },
-                    { value: 'event', label: 'Event' },
+                    { value: 'organization', label: dict.common.organization },
+                    { value: 'program', label: dict.common.program },
+                    { value: 'event', label: dict.common.event },
                   ]}
                 />
                 <Select
-                  label="Linked To"
+                  label={isId ? 'Terhubung Ke' : 'Linked To'}
                   value={contextName}
                   onChange={(e) => setContextName(e.target.value)}
                   options={contextOptions}
@@ -733,25 +855,25 @@ export function DocumentsModule({
               </div>
 
               <Select
-                label="Visibility"
+                label={dict.common.visibility}
                 value={visibility}
                 onChange={(e) => setVisibility(e.target.value as DocumentVisibility)}
-                options={VISIBILITIES.map((v) => ({ value: v, label: v }))}
+                options={VISIBILITIES.map((v) => ({ value: v, label: translateCategory(v) }))}
               />
 
               <Textarea
-                label="Notes (Optional)"
+                label={isId ? 'Catatan (Opsional)' : 'Notes (Optional)'}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Short summary for teammates..."
+                placeholder={isId ? 'Ringkasan singkat untuk tim...' : 'Short summary for teammates...'}
               />
 
               <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
                 <Button type="button" variant="outline" size="sm" onClick={() => setUploadOpen(false)}>
-                  Cancel
+                  {dict.common.cancel}
                 </Button>
                 <Button type="submit" variant="primary" size="sm" disabled={uploading || !selectedFile}>
-                  {uploading ? 'Uploading...' : 'Upload & Save'}
+                  {uploading ? dict.common.uploading : isId ? 'Unggah & Simpan' : 'Upload & Save'}
                 </Button>
               </div>
             </form>
@@ -769,7 +891,7 @@ export function DocumentsModule({
         >
           <button
             type="button"
-            aria-label="Close preview"
+            aria-label={dict.common.close}
             onClick={closePreview}
             className="absolute inset-0 bg-[#191720]/75 dark:bg-[#0b1020]/82 backdrop-blur-xs cursor-pointer"
           />
@@ -780,17 +902,17 @@ export function DocumentsModule({
                   {previewDoc.title}
                 </h2>
                 <p className="font-mono text-[11px] text-[var(--text-muted)] truncate">
-                  {previewDoc.originalName} · {previewDoc.fileSize} · By {previewDoc.uploadedBy}
+                  {previewDoc.originalName} · {previewDoc.fileSize} · {dict.documents.uploadedBy} {previewDoc.uploadedBy}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <Button variant="secondary" size="sm" onClick={() => void handleDownload(previewDoc)}>
                   <Download className="h-3.5 w-3.5" />
-                  Download
+                  {dict.common.download}
                 </Button>
                 <button
                   type="button"
-                  aria-label="Close preview dialog"
+                  aria-label={dict.common.close}
                   onClick={closePreview}
                   className="p-2 rounded-[8px] border border-[var(--border-default)] hover:border-[var(--border-strong)] cursor-pointer"
                 >
@@ -800,7 +922,7 @@ export function DocumentsModule({
             </div>
             <div className="flex-1 overflow-auto bg-[var(--bg-surface-muted)] p-4 flex items-center justify-center">
               {previewLoading ? (
-                <div className="text-sm text-[var(--text-muted)]">Loading preview...</div>
+                <div className="text-sm text-[var(--text-muted)]">{dict.common.loading}</div>
               ) : previewText !== null ? (
                 <pre className="w-full h-full overflow-auto rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 font-mono text-xs text-[var(--text-primary)] whitespace-pre-wrap break-words">
                   {previewText}
@@ -825,13 +947,13 @@ export function DocumentsModule({
 
       <ConfirmDialog
         open={Boolean(confirmDeleteDoc)}
-        title="Delete File?"
+        title={dict.documents.deleteTitle}
         description={
           confirmDeleteDoc
-            ? `"${confirmDeleteDoc.title}" (${confirmDeleteDoc.originalName}) will be permanently removed from shared Drive. This action cannot be undone.`
+            ? fmt(dict.documents.deleteDesc, { title: confirmDeleteDoc.title })
             : ''
         }
-        confirmLabel="Delete File"
+        confirmLabel={dict.common.delete}
         tone="danger"
         busy={Boolean(confirmDeleteDoc && busyDocId === confirmDeleteDoc.id)}
         error={actionError}

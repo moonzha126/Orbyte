@@ -8,6 +8,7 @@ import {
   Eye,
   Minus,
 } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
 import type { EventStatus, ProgramStatus, TaskPriority, TaskStatus } from '../../types/campus';
 
 /**
@@ -53,104 +54,108 @@ export function Badge({ children, tone = 'neutral', icon, className = '' }: Badg
 }
 
 export function TaskStatusBadge({ status }: { status: TaskStatus }) {
+  const { translateStatus } = useLanguage();
   switch (status) {
     case 'todo':
       return (
         <Badge tone="neutral" icon={<Circle className="h-3 w-3" />}>
-          To Do
+          {translateStatus('todo')}
         </Badge>
       );
     case 'in_progress':
       return (
         <Badge tone="yellow" icon={<Clock className="h-3 w-3" />}>
-          In Progress
+          {translateStatus('in_progress')}
         </Badge>
       );
     case 'in_review':
       return (
         <Badge tone="violet" icon={<Eye className="h-3 w-3" />}>
-          In Review
+          {translateStatus('in_review')}
         </Badge>
       );
     case 'done':
       return (
         <Badge tone="mint" icon={<CheckCircle2 className="h-3 w-3" />}>
-          Done
+          {translateStatus('done')}
         </Badge>
       );
   }
 }
 
 export function PriorityBadge({ priority }: { priority: TaskPriority }) {
+  const { translatePriority } = useLanguage();
   switch (priority) {
     case 'high':
       return (
         <Badge tone="pink" icon={<AlertTriangle className="h-3 w-3" />}>
-          High
+          {translatePriority('high')}
         </Badge>
       );
     case 'medium':
       return (
         <Badge tone="yellow" icon={<ArrowRight className="h-3 w-3" />}>
-          Medium
+          {translatePriority('medium')}
         </Badge>
       );
     case 'low':
       return (
         <Badge tone="neutral" icon={<Minus className="h-3 w-3" />}>
-          Low
+          {translatePriority('low')}
         </Badge>
       );
   }
 }
 
 export function ProgramStatusBadge({ status }: { status: ProgramStatus }) {
+  const { translateStatus } = useLanguage();
   switch (status) {
     case 'active':
       return (
         <Badge tone="violet" icon={<CheckCircle2 className="h-3 w-3" />}>
-          Active
+          {translateStatus('active')}
         </Badge>
       );
     case 'planning':
       return (
         <Badge tone="amber" icon={<Clock className="h-3 w-3" />}>
-          Planning
+          {translateStatus('planning')}
         </Badge>
       );
     case 'completed':
       return (
         <Badge tone="mint" icon={<CheckCircle2 className="h-3 w-3" />}>
-          Completed
+          {translateStatus('completed')}
         </Badge>
       );
   }
 }
 
 export function EventStatusBadge({ status }: { status: EventStatus }) {
+  const { translateStatus } = useLanguage();
   switch (status) {
     case 'preparation':
       return (
         <Badge tone="amber" icon={<Clock className="h-3 w-3" />}>
-          In Preparation
+          {translateStatus('preparation')}
         </Badge>
       );
     case 'upcoming':
       return (
         <Badge tone="blue" icon={<Circle className="h-3 w-3" />}>
-          Upcoming
+          {translateStatus('upcoming')}
         </Badge>
       );
     case 'live':
       return (
         <Badge tone="pink" icon={<AlertTriangle className="h-3 w-3" />}>
-          Ongoing
+          {translateStatus('live')}
         </Badge>
       );
     case 'completed':
       return (
         <Badge tone="mint" icon={<CheckCircle2 className="h-3 w-3" />}>
-          Completed
+          {translateStatus('completed')}
         </Badge>
       );
   }

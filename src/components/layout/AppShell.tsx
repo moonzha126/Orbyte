@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  AudioLines,
   Calendar,
   CalendarDays,
-  CheckSquare,
   FileText,
   LayoutDashboard,
 } from 'lucide-react';
@@ -10,35 +10,8 @@ import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { LiquidGlassTabBar, type LiquidGlassTabItem } from '../ui/liquid-glass-tab-bar';
 import { useTheme } from '../../context/ThemeContext';
-import type { NavRoute, Organization, UserProfile } from '../../types/campus';
-
-const MOBILE_TAB_ITEMS: LiquidGlassTabItem[] = [
-  {
-    id: 'my-tasks',
-    label: 'Tasks',
-    icon: <CheckSquare className="h-[18px] w-[18px]" />,
-  },
-  {
-    id: 'events',
-    label: 'Events',
-    icon: <CalendarDays className="h-[18px] w-[18px]" />,
-  },
-  {
-    id: 'dashboard',
-    label: 'Home',
-    icon: <LayoutDashboard className="h-[18px] w-[18px]" />,
-  },
-  {
-    id: 'calendar',
-    label: 'Calendar',
-    icon: <Calendar className="h-[18px] w-[18px]" />,
-  },
-  {
-    id: 'documents',
-    label: 'Docs',
-    icon: <FileText className="h-[18px] w-[18px]" />,
-  },
-];
+import { useLanguage } from '../../context/LanguageContext';
+import type { NavRoute, Organization, OrgNotification, UserProfile } from '../../types/campus';
 
 export interface AppShellProps {
   activeRoute: NavRoute;
@@ -48,6 +21,11 @@ export interface AppShellProps {
   onSelectOrganization: (orgId: string) => void;
   onAddOrganization: () => void;
   onOpenLanding?: () => void;
+  onOpenSearch?: () => void;
+  notifications?: OrgNotification[];
+  unreadNotificationsCount?: number;
+  onMarkAllNotificationsRead?: () => void;
+  onSelectNotification?: (item: OrgNotification) => void;
   profile: UserProfile;
   subPageLabel?: string | null;
   children: React.ReactNode;
@@ -61,6 +39,11 @@ export function AppShell({
   onSelectOrganization,
   onAddOrganization,
   onOpenLanding,
+  onOpenSearch,
+  notifications,
+  unreadNotificationsCount,
+  onMarkAllNotificationsRead,
+  onSelectNotification,
   profile,
   subPageLabel,
   children,
@@ -68,8 +51,41 @@ export function AppShell({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { resolvedTheme } = useTheme();
+  const { language } = useLanguage();
+  const isId = language === 'id';
 
-  const mobileTabValue = MOBILE_TAB_ITEMS.some((item) => item.id === activeRoute)
+  const mobileTabItems = useMemo<LiquidGlassTabItem[]>(
+    () => [
+      {
+        id: 'meetings',
+        label: isId ? 'Rapat AI' : 'Meet AI',
+        icon: <AudioLines className="h-[18px] w-[18px]" />,
+      },
+      {
+        id: 'events',
+        label: isId ? 'Acara' : 'Events',
+        icon: <CalendarDays className="h-[18px] w-[18px]" />,
+      },
+      {
+        id: 'dashboard',
+        label: isId ? 'Beranda' : 'Home',
+        icon: <LayoutDashboard className="h-[18px] w-[18px]" />,
+      },
+      {
+        id: 'calendar',
+        label: isId ? 'Kalender' : 'Calendar',
+        icon: <Calendar className="h-[18px] w-[18px]" />,
+      },
+      {
+        id: 'documents',
+        label: isId ? 'Berkas' : 'Docs',
+        icon: <FileText className="h-[18px] w-[18px]" />,
+      },
+    ],
+    [isId],
+  );
+
+  const mobileTabValue = mobileTabItems.some((item) => item.id === activeRoute)
     ? activeRoute
     : 'dashboard';
 
@@ -97,6 +113,11 @@ export function AppShell({
           subPageLabel={subPageLabel}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onNavigateDashboard={() => onNavigate('dashboard')}
+          onOpenSearch={onOpenSearch}
+          notifications={notifications}
+          unreadNotificationsCount={unreadNotificationsCount}
+          onMarkAllNotificationsRead={onMarkAllNotificationsRead}
+          onSelectNotification={onSelectNotification}
         />
 
         <main className="flex-1 min-w-0">{children}</main>
@@ -105,7 +126,7 @@ export function AppShell({
       {/* Mobile floating Liquid Glass bottom navigation (integrating attached component) */}
       <div className="fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-3 pt-1 md:hidden pointer-events-none">
         <LiquidGlassTabBar
-          items={MOBILE_TAB_ITEMS}
+          items={mobileTabItems}
           value={mobileTabValue}
           highlightId="dashboard"
           onChange={(id) => onNavigate(id as NavRoute)}

@@ -5,7 +5,9 @@ import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { Input, Select, Textarea } from './ui/Input';
 import { ThemeSwitcher } from './ui/ThemeSwitcher';
-import { LOGIN_ROLE_LABELS, useFirebase } from '../context/FirebaseContext';
+import { LanguageSwitcher } from './ui/LanguageSwitcher';
+import { useFirebase } from '../context/FirebaseContext';
+import { useLanguage } from '../context/LanguageContext';
 import {
   createOrganization,
   joinOrganizationByCode,
@@ -19,32 +21,15 @@ export interface OnboardingViewProps {
   onCancel?: () => void;
 }
 
-function formatOnboardingError(err: unknown, fallback: string): string {
-  if (!(err instanceof Error) || !err.message) return fallback;
-  const msg = err.message.trim();
-  if (msg.startsWith('{') && msg.endsWith('}')) {
-    try {
-      const parsed = JSON.parse(msg) as { error?: string };
-      if (parsed.error && /permission/i.test(parsed.error)) {
-        return 'Permission denied while accessing the organization. Confirm the invite code is active and that you are signed in with a verified Google account.';
-      }
-      if (parsed.error) return parsed.error;
-    } catch {
-      return fallback;
-    }
-  }
-  return msg;
-}
-
 export function OnboardingView({
   onJoined,
   allowCancel = false,
   onCancel,
 }: OnboardingViewProps) {
-  const { user, profile, preferredRole, signOutUser } = useFirebase();
-  const [mode, setMode] = useState<'choose' | 'join' | 'create'>(
-    preferredRole === 'org-owner' ? 'choose' : 'choose',
-  );
+  const { user, profile, signOutUser } = useFirebase();
+  const { dict, fmt, language } = useLanguage();
+  const isId = language === 'id';
+  const [mode, setMode] = useState<'choose' | 'join' | 'create'>('choose');
   const [inviteCode, setInviteCode] = useState('');
   const [orgName, setOrgName] = useState('');
   const [shortName, setShortName] = useState('');
@@ -57,11 +42,28 @@ export function OnboardingView({
 
   if (!user || !profile) return null;
 
+  const formatOnboardingError = (err: unknown, fallback: string): string => {
+    if (!(err instanceof Error) || !err.message) return fallback;
+    const msg = err.message.trim();
+    if (msg.startsWith('{') && msg.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(msg) as { error?: string };
+        if (parsed.error && /permission/i.test(parsed.error)) {
+          return dict.onboarding.errJoinPermission;
+        }
+        if (parsed.error) return parsed.error;
+      } catch {
+        return fallback;
+      }
+    }
+    return msg;
+  };
+
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!inviteCode.trim()) {
-      setError('Enter the invite code shared by your organization.');
+      setError(dict.onboarding.errEnterInvite);
       return;
     }
     setBusy(true);
@@ -69,7 +71,7 @@ export function OnboardingView({
       const membership = await joinOrganizationByCode(user, profile, inviteCode);
       onJoined(membership);
     } catch (err) {
-      setError(formatOnboardingError(err, 'Unable to join organization.'));
+      setError(formatOnboardingError(err, dict.onboarding.errJoinFallback));
     } finally {
       setBusy(false);
     }
@@ -79,7 +81,7 @@ export function OnboardingView({
     e.preventDefault();
     setError(null);
     if (orgName.trim().length < 2 || shortName.trim().length < 1) {
-      setError('Enter both an organization name and a short name.');
+      setError(dict.onboarding.errEnterOrgNames);
       return;
     }
     setBusy(true);
@@ -94,7 +96,7 @@ export function OnboardingView({
       });
       onJoined(membership);
     } catch (err) {
-      setError(formatOnboardingError(err, 'Unable to create organization.'));
+      setError(formatOnboardingError(err, dict.onboarding.errCreateFallback));
     } finally {
       setBusy(false);
     }
@@ -107,7 +109,7 @@ export function OnboardingView({
       const membership = await seedStarterWorkspace(user, profile);
       onJoined(membership);
     } catch (err) {
-      setError(formatOnboardingError(err, 'Unable to initialize starter workspace.'));
+      setError(formatOnboardingError(err, dict.onboarding.errSeedFallback));
     } finally {
       setBusy(false);
     }
@@ -115,21 +117,22 @@ export function OnboardingView({
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col">
-      <header className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-subtle)]">
+      <header className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-[var(--border-subtle)]">
         <div className="flex items-center gap-2.5">
           <BrandLogo size="sm" />
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <LanguageSwitcher compact />
           <ThemeSwitcher compact />
           {allowCancel && onCancel ? (
             <Button variant="outline" size="sm" onClick={onCancel}>
-              Back to Workspace
+              {dict.onboarding.backToWorkspace}
             </Button>
           ) : (
             <Button variant="ghost" size="sm" onClick={() => void signOutUser()}>
               <LogOut className="h-3.5 w-3.5" />
-              Sign Out
+              {dict.common.signOut}
             </Button>
           )}
         </div>
@@ -139,15 +142,15 @@ export function OnboardingView({
         <div className="w-full max-w-3xl space-y-6">
           <div className="space-y-2 text-center">
             <p className="font-mono text-xs font-medium text-[var(--brand-primary)]">
-              Signed in as {LOGIN_ROLE_LABELS[preferredRole]}
+              {isId ? 'Mulai Ruang Kerja Orbyte' : 'Start Your Orbyte Workspace'}
             </p>
             <h1 className="font-display text-3xl font-bold tracking-tight">
-              Welcome, {profile.fullName.split(' ')[0]}
+              {fmt(dict.onboarding.welcome, { name: profile.fullName.split(' ')[0] })}
             </h1>
-            <p className="text-sm text-[var(--text-secondary)]">
-              {preferredRole === 'org-owner'
-                ? 'Create a new organization workspace with divisions and shared files, or join an existing one with an invite code.'
-                : 'Join an existing organization workspace with an invite code, then unlock your division with its verification code.'}
+            <p className="text-sm text-[var(--text-secondary)] max-w-xl mx-auto">
+              {isId
+                ? 'Gabung sebagai Anggota menggunakan kode undangan organisasi, atau buat ruang kerja baru sebagai Pemilik. Pengurus dapat menyesuaikan peran Anda kapan saja.'
+                : 'Join as a Member using an organization invite code, or create a new workspace as Owner. Officers can adjust your role anytime.'}
             </p>
           </div>
 
@@ -164,16 +167,16 @@ export function OnboardingView({
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <Card variant="yellow" padding="md" className="flex flex-col justify-between gap-5">
                 <div className="space-y-2">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-[8px] border-2 border-[#25232b] bg-[#fffdf8] text-[#25232b] dark:border-[#ffbd69]/50 dark:bg-[#ffbd69]/18 dark:text-[#ffbd69]">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-[8px] border-2 border-[#25232b] bg-[#fffdf8] text-[#25232b] dark:border-[#ffe44d]/65 dark:bg-[#ffe44d]/20 dark:text-[#ffef66]">
                     <KeyRound className="h-4 w-4" />
                   </div>
-                  <h2 className="font-display text-lg font-bold text-[#25232b] dark:text-[#f1f4ff]">Join with Code</h2>
-                  <p className="text-xs text-[#25232b]/85 dark:text-[#aab6d1] leading-relaxed">
-                    Have an invite code from your organization owner? Join the team and access shared files immediately.
+                  <h2 className="font-display text-lg font-bold text-[#25232b] dark:text-[#f1f4ff]">{dict.onboarding.joinTitle}</h2>
+                  <p className="text-xs text-[#25232b]/85 dark:text-[#d5def2] leading-relaxed">
+                    {dict.onboarding.joinDesc}
                   </p>
                 </div>
                 <Button variant="primary" size="sm" onClick={() => setMode('join')}>
-                  Enter Code
+                  {dict.onboarding.enterCode}
                 </Button>
               </Card>
 
@@ -182,13 +185,13 @@ export function OnboardingView({
                   <div className="flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-surface-muted)]">
                     <Plus className="h-4 w-4" />
                   </div>
-                  <h2 className="font-display text-lg font-bold">Create Organization</h2>
+                  <h2 className="font-display text-lg font-bold">{dict.onboarding.createTitle}</h2>
                   <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                    Start a fresh workspace with its own private Drive, tasks, programs, events, and invite code.
+                    {dict.onboarding.createDesc}
                   </p>
                 </div>
                 <Button variant="secondary" size="sm" onClick={() => setMode('create')}>
-                  Create Workspace
+                  {dict.onboarding.createWorkspace}
                 </Button>
               </Card>
 
@@ -197,13 +200,13 @@ export function OnboardingView({
                   <div className="flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--border-strong)] bg-[#ddf1dc] text-[#1b4b38]">
                     <Sparkles className="h-4 w-4" />
                   </div>
-                  <h2 className="font-display text-lg font-bold">Starter Workspace</h2>
+                  <h2 className="font-display text-lg font-bold">{dict.onboarding.starterTitle}</h2>
                   <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                    Initialize a ready-to-use HMPS Informatika workspace with sample divisions, program, event, and tasks.
+                    {dict.onboarding.starterDesc}
                   </p>
                 </div>
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => void handleSeed()}>
-                  {busy ? 'Setting up...' : 'Load Starter'}
+                  {busy ? dict.onboarding.settingUp : dict.onboarding.loadStarter}
                 </Button>
               </Card>
             </div>
@@ -212,20 +215,20 @@ export function OnboardingView({
           {mode === 'join' ? (
             <Card variant="default" padding="lg" className="max-w-md mx-auto">
               <form onSubmit={(e) => void handleJoin(e)} className="space-y-4">
-                <h2 className="font-display text-xl font-bold">Join Organization</h2>
+                <h2 className="font-display text-xl font-bold">{dict.onboarding.joinHeading}</h2>
                 <Input
-                  label="Invite Code"
+                  label={dict.onboarding.inviteCode}
                   placeholder="e.g. X7K9M2P4QW"
                   value={inviteCode}
                   onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                  helperText="Ask your organization owner to copy the invite code from Members."
+                  helperText={dict.onboarding.inviteCodeHelper}
                 />
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <Button type="button" variant="outline" size="sm" onClick={() => { setMode('choose'); setError(null); }}>
-                    Back
+                    {dict.common.back}
                   </Button>
                   <Button type="submit" variant="primary" size="sm" disabled={busy}>
-                    {busy ? 'Joining...' : 'Join Workspace'}
+                    {busy ? dict.onboarding.joining : dict.onboarding.joinWorkspace}
                   </Button>
                 </div>
               </form>
@@ -235,22 +238,22 @@ export function OnboardingView({
           {mode === 'create' ? (
             <Card variant="default" padding="lg" className="max-w-lg mx-auto">
               <form onSubmit={(e) => void handleCreate(e)} className="space-y-4">
-                <h2 className="font-display text-xl font-bold">Create Organization Workspace</h2>
+                <h2 className="font-display text-xl font-bold">{dict.onboarding.createHeading}</h2>
                 <Input
-                  label="Organization Name"
+                  label={dict.onboarding.orgName}
                   placeholder="e.g. Robotics Student Club"
                   value={orgName}
                   onChange={(e) => setOrgName(e.target.value)}
                 />
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Input
-                    label="Short Name"
+                    label={dict.onboarding.shortName}
                     placeholder="e.g. RSC"
                     value={shortName}
                     onChange={(e) => setShortName(e.target.value)}
                   />
                   <Input
-                    label="Active Period"
+                    label={dict.onboarding.activePeriod}
                     placeholder="2026 / 2027"
                     value={period}
                     onChange={(e) => setPeriod(e.target.value)}
@@ -258,12 +261,12 @@ export function OnboardingView({
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Input
-                    label="Organization Type"
+                    label={dict.onboarding.orgType}
                     value={orgType}
                     onChange={(e) => setOrgType(e.target.value)}
                   />
                   <Select
-                    label="Accent Tone"
+                    label={dict.onboarding.accentTone}
                     value={accentTone}
                     onChange={(e) => setAccentTone(e.target.value as 'violet' | 'pink' | 'mint')}
                     options={[
@@ -274,17 +277,17 @@ export function OnboardingView({
                   />
                 </div>
                 <Textarea
-                  label="Description"
-                  placeholder="What does this organization manage and store here?"
+                  label={dict.common.description}
+                  placeholder={dict.onboarding.orgDescPlaceholder}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <Button type="button" variant="outline" size="sm" onClick={() => { setMode('choose'); setError(null); }}>
-                    Back
+                    {dict.common.back}
                   </Button>
                   <Button type="submit" variant="primary" size="sm" disabled={busy}>
-                    {busy ? 'Creating...' : 'Create Workspace'}
+                    {busy ? dict.common.creating : dict.onboarding.createWorkspace}
                   </Button>
                 </div>
               </form>

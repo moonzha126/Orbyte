@@ -1,11 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
+import { ToastProvider, useToast } from './context/ToastContext';
 import { FirebaseProvider, useFirebase } from './context/FirebaseContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LandingPage } from './pages/LandingPage';
 import { OnboardingView } from './components/OnboardingView';
 import { DivisionsView } from './components/DivisionsModule';
+import { MeetingIntelligenceModule } from './components/meetings/MeetingIntelligenceModule';
 import { AppShell } from './components/layout/AppShell';
+import { GlobalSearchModal } from './components/GlobalSearchModal';
+import { formatNotificationSummary } from './components/NotificationBell';
 import { LiquidMeteorCursor } from './components/ui/LiquidMeteorCursor';
 import { DashboardPage } from './pages/DashboardPage';
 import {
@@ -25,25 +30,78 @@ import {
   loadOrganizationBundle,
   updateTaskDetails,
 } from './services/campusService';
+import {
+  extractMentionedNames,
+  markAllNotificationsRead,
+  markNotificationRead,
+  setNotificationActor,
+  subscribeNotificationReadState,
+  subscribeOrgNotifications,
+} from './services/notificationService';
+import {
+  countUnreadNotifications,
+  matchesTaskDivision,
+  matchesTaskEvent,
+  matchesTaskProgram,
+} from './lib/dateAndRelations';
 import { AlertTriangle, LogOut, RefreshCw } from 'lucide-react';
 import { Button } from './components/ui/Button';
-import type {
-  CampusEvent,
-  NavRoute,
-  Organization,
-  OrganizationBundle,
-  TaskItem,
-  TaskPriority,
-  TaskStatus,
-  UserMembership,
+import {
+  isCoreOfficerRole,
+  isOrgOwnerRole,
+  type CampusEvent,
+  type NavRoute,
+  type NotificationReadState,
+  type Organization,
+  type OrganizationBundle,
+  type OrgNotification,
+  type TaskItem,
+  type TaskPriority,
+  type TaskStatus,
+  type UserMembership,
 } from './types/campus';
+
+const STORAGE_ROUTE_KEY = 'orbyte_active_route';
+const STORAGE_ORG_KEY = 'orbyte_active_org_id';
+const VALID_ROUTES: ReadonlySet<NavRoute> = new Set<NavRoute>([
+  'dashboard',
+  'divisions',
+  'my-tasks',
+  'programs',
+  'events',
+  'calendar',
+  'documents',
+  'meetings',
+  'announcements',
+  'members',
+  'settings',
+  'profile',
+]);
+
+function readInitialRoute(): NavRoute {
+  try {
+    const saved = window.localStorage.getItem(STORAGE_ROUTE_KEY) as NavRoute | null;
+    if (saved && VALID_ROUTES.has(saved)) return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'dashboard';
+}
+
+function readInitialOrgId(): string | null {
+  try {
+    return window.localStorage.getItem(STORAGE_ORG_KEY) || null;
+  } catch {
+    return null;
+  }
+}
 
 function syncBundleMetrics(prev: OrganizationBundle, nextTasks: TaskItem[], nextEvents: CampusEvent[]): OrganizationBundle {
   return {
     ...prev,
     tasks: nextTasks,
     events: nextEvents.map((evt) => {
-      const evtTasks = nextTasks.filter((t) => t.contextType === 'event' && t.contextName === evt.name);
+      const evtTasks = nextTasks.filter((t) => matchesTaskEvent(t, evt, nextEvents));
       return {
         ...evt,
         completedTasks: evtTasks.filter((t) => t.status === 'done').length,
@@ -51,8 +109,8 @@ function syncBundleMetrics(prev: OrganizationBundle, nextTasks: TaskItem[], next
       };
     }),
     programs: prev.programs.map((prg) => {
-      const prgTasks = nextTasks.filter((t) => t.contextType === 'program' && t.contextName === prg.name);
-      const linkedEventCount = nextEvents.filter((e) => e.programId === prg.id).length;
+      const prgTasks = nextTasks.filter((t) => matchesTaskProgram(t, prg, prev.programs));
+      const linkedEventCount = nextEvents.filter((e) => !e.archivedAt && e.programId === prg.id).length;
       return {
         ...prg,
         linkedEventCount,
@@ -61,7 +119,7 @@ function syncBundleMetrics(prev: OrganizationBundle, nextTasks: TaskItem[], next
       };
     }),
     divisions: prev.divisions.map((div) => {
-      const divTasks = nextTasks.filter((t) => t.divisionName === div.name);
+      const divTasks = nextTasks.filter((t) => matchesTaskDivision(t, div, prev.divisions));
       return {
         ...div,
         completedTasks: divTasks.filter((t) => t.status === 'done').length,
@@ -82,6 +140,7 @@ function WorkspaceErrorScreen({
   onRetry: () => void;
   onSignOut: () => void;
 }) {
+  const { dict } = useLanguage();
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] p-6">
       <div className="w-full max-w-md space-y-5 rounded-[22px] border border-[var(--border-default)] bg-[var(--bg-surface-solid)]/94 dark:border-[#293550] dark:bg-[#131b30]/96 p-6 shadow-[var(--shadow-card)] backdrop-blur-2xl text-center">
@@ -95,11 +154,11 @@ function WorkspaceErrorScreen({
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button variant="primary" size="sm" onClick={onRetry}>
             <RefreshCw className="h-3.5 w-3.5" />
-            Try Again
+            {dict.common.tryAgain}
           </Button>
           <Button variant="outline" size="sm" onClick={onSignOut}>
             <LogOut className="h-3.5 w-3.5" />
-            Sign Out
+            {dict.common.signOut}
           </Button>
         </div>
       </div>
@@ -128,10 +187,12 @@ function LoadingScreen({ message }: { message: string }) {
 
 function OrbyteWorkspace() {
   const { authReady, user, profile, signOutUser } = useFirebase();
-  const [activeRoute, setActiveRoute] = useState<NavRoute>('dashboard');
+  const { language, dict } = useLanguage();
+  const { toast } = useToast();
+  const [activeRoute, setActiveRoute] = useState<NavRoute>(readInitialRoute);
   const [memberships, setMemberships] = useState<UserMembership[]>([]);
   const [membershipsLoaded, setMembershipsLoaded] = useState(false);
-  const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
+  const [activeOrgId, setActiveOrgId] = useState<string | null>(readInitialOrgId);
   const [bundle, setBundle] = useState<OrganizationBundle | null>(null);
   const [bundleLoading, setBundleLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -140,6 +201,13 @@ function OrbyteWorkspace() {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedDivisionId, setSelectedDivisionId] = useState<string | null>(null);
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [notifications, setNotifications] = useState<OrgNotification[]>([]);
+  const [notifReadState, setNotifReadState] = useState<NotificationReadState | null>(null);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const initialNotifLoadRef = useRef<boolean>(true);
+  const languageRef = useRef(language);
+  languageRef.current = language;
   const [showLandingPreview, setShowLandingPreview] = useState(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -190,6 +258,190 @@ function OrbyteWorkspace() {
       bundleCacheRef.current.set(bundle.organization.id, bundle);
     }
   }, [bundle]);
+
+  // Synchronize current actor identity so campusService emits accurate activity notifications
+  useEffect(() => {
+    if (user && profile && bundle) {
+      setNotificationActor({
+        uid: user.uid,
+        name: profile.fullName || user.displayName || 'Member',
+        role: bundle.organization.currentUserRole,
+      });
+    } else {
+      setNotificationActor(null);
+    }
+  }, [user, profile, bundle?.organization.currentUserRole]);
+
+  // Stable dependency keys for scoped notification listeners
+  const currentRole = bundle?.organization.currentUserRole ?? 'Organization Member';
+  const scopedDivisionIdsKey = bundle
+    ? (isOrgOwnerRole(currentRole)
+        ? bundle.divisions.map((d) => d.id)
+        : bundle.divisions.filter((d) => d.isCurrentUserMember).map((d) => d.id)
+      )
+        .sort()
+        .join(',')
+    : '';
+  const scopedEventIdsKey = bundle
+    ? (isCoreOfficerRole(currentRole)
+        ? bundle.events.map((e) => e.id)
+        : bundle.events.filter((e) => e.currentUserEventRole !== null).map((e) => e.id)
+      )
+        .sort()
+        .join(',')
+    : '';
+
+  // Subscribe to cross-device notification read state (users/{uid}/notificationState/{orgId})
+  useEffect(() => {
+    const orgId = bundle?.organization.id;
+    const uid = user?.uid;
+    if (!authReady || !uid || !orgId) {
+      setNotifReadState(null);
+      return;
+    }
+
+    const storageKey = `orbyte_notif_read_${uid}_${orgId}`;
+    try {
+      const saved = Number(window.localStorage.getItem(storageKey) || '0');
+      if (Number.isFinite(saved) && saved > 0) {
+        setNotifReadState({
+          uid,
+          orgId,
+          lastReadAt: new Date(saved).toISOString(),
+          readIds: [],
+          updatedAt: new Date(saved).toISOString(),
+        });
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    const unsubscribeReadState = subscribeNotificationReadState(uid, orgId, (state) => {
+      setNotifReadState(state);
+      if (state.lastReadAt) {
+        const parsed = Date.parse(state.lastReadAt);
+        if (!Number.isNaN(parsed)) {
+          try {
+            window.localStorage.setItem(storageKey, String(parsed));
+          } catch {
+            // Ignore storage errors
+          }
+        }
+      }
+    });
+
+    return () => unsubscribeReadState();
+  }, [authReady, user?.uid, bundle?.organization.id]);
+
+  // Subscribe to real-time scoped organization notifications (bounded per stream, max 30 merged)
+  useEffect(() => {
+    const orgId = bundle?.organization.id;
+    const uid = user?.uid;
+    if (!authReady || !uid || !orgId) {
+      setNotifications([]);
+      return;
+    }
+
+    seenNotifIdsRef.current = new Set();
+    initialNotifLoadRef.current = true;
+
+    const unsubscribe = subscribeOrgNotifications(
+      orgId,
+      {
+        uid,
+        role: currentRole,
+        divisionIds: scopedDivisionIdsKey ? scopedDivisionIdsKey.split(',') : [],
+        eventIds: scopedEventIdsKey ? scopedEventIdsKey.split(',') : [],
+      },
+      (items) => {
+        setNotifications(items);
+        if (initialNotifLoadRef.current) {
+          items.forEach((n) => seenNotifIdsRef.current.add(n.id));
+          initialNotifLoadRef.current = false;
+          return;
+        }
+
+        const freshFromOthers = items.filter(
+          (n) => !seenNotifIdsRef.current.has(n.id) && n.actorUid !== uid,
+        );
+        items.forEach((n) => seenNotifIdsRef.current.add(n.id));
+
+        if (freshFromOthers.length > 0) {
+          const latest = freshFromOthers[0];
+          const isId = languageRef.current === 'id';
+          const summary = formatNotificationSummary(latest, isId);
+          toast.info(
+            summary,
+            latest.title,
+            {
+              label: isId ? 'Lihat' : 'Open',
+              onClick: () => {
+                if (latest.targetRoute === 'events' && latest.targetId) {
+                  setSelectedEventId(latest.targetId);
+                } else if (latest.targetRoute === 'divisions' && latest.targetId) {
+                  setSelectedDivisionId(latest.targetId);
+                }
+                setActiveRoute(latest.targetRoute);
+              },
+            },
+          );
+          if (
+            typeof document !== 'undefined' &&
+            document.hidden &&
+            typeof Notification !== 'undefined' &&
+            Notification.permission === 'granted'
+          ) {
+            try {
+              new Notification(summary, {
+                body: latest.title,
+                tag: latest.id,
+              });
+            } catch {
+              // Browser notifications may be restricted in sandboxed iframes.
+            }
+          }
+        }
+      },
+    );
+
+    return () => unsubscribe();
+  }, [authReady, user?.uid, bundle?.organization.id, currentRole, scopedDivisionIdsKey, scopedEventIdsKey, toast]);
+
+  // Persist active route and organization for seamless page reloads
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_ROUTE_KEY, activeRoute);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [activeRoute]);
+
+  useEffect(() => {
+    try {
+      if (activeOrgId) {
+        window.localStorage.setItem(STORAGE_ORG_KEY, activeOrgId);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [activeOrgId]);
+
+  // Global quick search shortcut (Ctrl+K / Cmd+K) when workspace data is loaded
+  useEffect(() => {
+    const hasWorkspace = Boolean(user && profile && bundle && !showLandingPreview && !showOnboardingModal);
+    if (!hasWorkspace) {
+      setSearchOpen(false);
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [user, profile, bundle, showLandingPreview, showOnboardingModal]);
 
   const activeMembership = useMemo(
     () => memberships.find((m) => m.orgId === activeOrgId) ?? null,
@@ -310,7 +562,15 @@ function OrbyteWorkspace() {
     updates: { status?: TaskStatus; priority?: TaskPriority; description?: string; dueDate?: string },
   ) => {
     if (!bundle) return;
-    await updateTaskDetails(bundle.organization.id, taskId, updates);
+    const targetTask = bundle.tasks.find((t) => t.id === taskId);
+    const mentioned =
+      updates.description !== undefined
+        ? extractMentionedNames(
+            updates.description,
+            bundle.members.map((m) => m.fullName),
+          )
+        : undefined;
+    await updateTaskDetails(bundle.organization.id, taskId, updates, targetTask?.title, mentioned);
     setBundle((prev) => {
       if (!prev) return prev;
       const nextTasks = prev.tasks
@@ -318,20 +578,69 @@ function OrbyteWorkspace() {
         .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
       return syncBundleMetrics(prev, nextTasks, prev.events);
     });
+    toast.success(
+      language === 'id' ? 'Tugas diperbarui' : 'Task updated',
+      targetTask?.title || (updates.status ? (language === 'id' ? 'Status tugas berhasil disimpan.' : 'Task status saved.') : undefined),
+    );
   };
 
   const handleDeleteTask = async (taskId: string) => {
     if (!bundle) return;
-    await deleteTask(bundle.organization.id, taskId);
+    const targetTask = bundle.tasks.find((t) => t.id === taskId);
+    await deleteTask(bundle.organization.id, taskId, targetTask?.title);
     setBundle((prev) => {
       if (!prev) return prev;
       const nextTasks = prev.tasks.filter((t) => t.id !== taskId);
       return syncBundleMetrics(prev, nextTasks, prev.events);
     });
+    toast.success(language === 'id' ? 'Tugas dihapus' : 'Task deleted', targetTask?.title);
   };
 
+  const handleMarkAllNotificationsRead = useCallback(() => {
+    if (!user || !bundle) return;
+    const orgId = bundle.organization.id;
+    const now = Date.now();
+    try {
+      window.localStorage.setItem(`orbyte_notif_read_${user.uid}_${orgId}`, String(now));
+    } catch {
+      // Ignore storage errors
+    }
+    void markAllNotificationsRead(user.uid, orgId, notifReadState).then((next) => {
+      setNotifReadState(next);
+    });
+  }, [user, bundle, notifReadState]);
+
+  const handleSelectNotification = useCallback(
+    (item: OrgNotification) => {
+      if (item.targetRoute === 'events' && item.targetId) {
+        handleOpenEvent(item.targetId);
+      } else if (item.targetRoute === 'divisions' && item.targetId) {
+        handleOpenDivision(item.targetId);
+      } else {
+        handleNavigate(item.targetRoute);
+      }
+      if (user && bundle) {
+        void markNotificationRead(user.uid, bundle.organization.id, notifReadState, item.id).then(
+          (next) => {
+            setNotifReadState(next);
+          },
+        );
+      }
+    },
+    [handleNavigate, user, bundle, notifReadState],
+  );
+
+  const unreadNotificationsCount = useMemo(() => {
+    if (!user) return 0;
+    return countUnreadNotifications(notifications, user.uid, notifReadState);
+  }, [notifications, user, notifReadState]);
+
   if (!authReady) {
-    return <LoadingScreen message="Connecting to Orbyte..." />;
+    return (
+      <LoadingScreen
+        message={language === 'id' ? 'Menghubungkan ke Orbyte...' : 'Connecting to Orbyte...'}
+      />
+    );
   }
 
   if (!user || !profile) {
@@ -351,13 +660,17 @@ function OrbyteWorkspace() {
   }
 
   if (!membershipsLoaded) {
-    return <LoadingScreen message="Loading your organizations..." />;
+    return (
+      <LoadingScreen
+        message={language === 'id' ? 'Memuat organisasi Anda...' : 'Loading your organizations...'}
+      />
+    );
   }
 
   if (memberships.length === 0 && loadError) {
     return (
       <WorkspaceErrorScreen
-        title="Unable to Load Organizations"
+        title={language === 'id' ? 'Tidak Dapat Memuat Organisasi' : 'Unable to Load Organizations'}
         message={loadError}
         onRetry={() => void loadMemberships()}
         onSignOut={() => void signOutUser()}
@@ -378,7 +691,7 @@ function OrbyteWorkspace() {
   if (loadError && !bundle) {
     return (
       <WorkspaceErrorScreen
-        title="Unable to Load Workspace"
+        title={dict.errors.workspaceLoadTitle}
         message={loadError}
         onRetry={() => setReloadTick((prev) => prev + 1)}
         onSignOut={() => void signOutUser()}
@@ -388,7 +701,13 @@ function OrbyteWorkspace() {
 
   if (bundleLoading || !bundle) {
     return (
-      <LoadingScreen message={`Loading ${activeMembership?.orgName ?? 'workspace'}...`} />
+      <LoadingScreen
+        message={
+          language === 'id'
+            ? `Memuat ${activeMembership?.orgName ?? 'ruang kerja'}...`
+            : `Loading ${activeMembership?.orgName ?? 'workspace'}...`
+        }
+      />
     );
   }
 
@@ -400,6 +719,7 @@ function OrbyteWorkspace() {
       : null;
 
   return (
+    <>
     <AppShell
       activeRoute={activeRoute}
       onNavigate={handleNavigate}
@@ -411,6 +731,11 @@ function OrbyteWorkspace() {
         setShowLandingPreview(true);
         window.scrollTo({ top: 0, behavior: 'auto' });
       }}
+      onOpenSearch={() => setSearchOpen(true)}
+      notifications={notifications}
+      unreadNotificationsCount={unreadNotificationsCount}
+      onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+      onSelectNotification={handleSelectNotification}
       profile={profile}
       subPageLabel={subPageLabel}
     >
@@ -515,6 +840,29 @@ function OrbyteWorkspace() {
         />
       ) : null}
 
+      {activeRoute === 'meetings' ? (
+        <div className="mx-auto w-full min-w-0 max-w-[1280px] px-4 py-5 pb-28 sm:px-6 sm:py-7 md:pb-12">
+          <MeetingIntelligenceModule
+            organization={bundle.organization}
+            programs={bundle.programs}
+            events={bundle.events}
+            members={bundle.members}
+            divisions={bundle.divisions}
+            existingTasks={bundle.tasks}
+            currentUid={user.uid}
+            onTaskCreated={(created) => {
+              setBundle((prev) =>
+                prev ? syncBundleMetrics(prev, [created, ...prev.tasks], prev.events) : prev,
+              );
+              toast.success(
+                language === 'id' ? 'Tugas dibuat dari Rapat AI' : 'Task created from Meeting AI',
+                created.title,
+              );
+            }}
+          />
+        </div>
+      ) : null}
+
       {activeRoute === 'announcements' ? (
         <AnnouncementsView
           announcements={bundle.announcements}
@@ -556,6 +904,20 @@ function OrbyteWorkspace() {
         <ProfileView profile={profile} organization={bundle.organization} />
       ) : null}
     </AppShell>
+    <GlobalSearchModal
+      open={searchOpen}
+      onClose={() => setSearchOpen(false)}
+      divisions={bundle.divisions}
+      programs={bundle.programs}
+      events={bundle.events}
+      tasks={bundle.tasks}
+      documents={bundle.documents}
+      members={bundle.members}
+      onNavigate={handleNavigate}
+      onOpenEvent={handleOpenEvent}
+      onOpenDivision={handleOpenDivision}
+    />
+    </>
   );
 }
 
@@ -563,10 +925,14 @@ export default function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
-        <LiquidMeteorCursor />
-        <FirebaseProvider>
-          <OrbyteWorkspace />
-        </FirebaseProvider>
+        <LanguageProvider>
+          <ToastProvider>
+            <LiquidMeteorCursor />
+            <FirebaseProvider>
+              <OrbyteWorkspace />
+            </FirebaseProvider>
+          </ToastProvider>
+        </LanguageProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );

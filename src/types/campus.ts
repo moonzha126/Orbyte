@@ -13,6 +13,7 @@ export type NavRoute =
   | 'events'
   | 'calendar'
   | 'documents'
+  | 'meetings'
   | 'announcements'
   | 'members'
   | 'settings'
@@ -55,16 +56,30 @@ export type DocumentVisibility =
   | 'Coordinators & Core'
   | 'Committee Only';
 
+export const CORE_OFFICER_ROLES: OrganizationRole[] = [
+  'Organization Owner',
+  'Vice Chair',
+  'Secretary',
+  'Treasurer',
+];
+
 export const MANAGER_ROLES: OrganizationRole[] = [
   'Organization Owner',
   'Vice Chair',
   'Secretary',
   'Treasurer',
-  'Division Coordinator',
 ];
 
+export function isCoreOfficerRole(role: OrganizationRole | undefined | null): boolean {
+  return Boolean(role && CORE_OFFICER_ROLES.includes(role));
+}
+
+export function isOrgOwnerRole(role: OrganizationRole | undefined | null): boolean {
+  return role === 'Organization Owner';
+}
+
 export function isManagerRole(role: OrganizationRole | undefined | null): boolean {
-  return Boolean(role && MANAGER_ROLES.includes(role));
+  return isCoreOfficerRole(role);
 }
 
 export interface UserProfile {
@@ -109,11 +124,13 @@ export interface Division {
   organizationId: string;
   name: string;
   description: string;
+  coordinatorUid?: string;
   coordinatorName: string;
   accentTone: AccentTone;
   memberCount: number;
   completedTasks: number;
   totalTasks: number;
+  archivedAt?: string;
   createdBy: string;
   isCurrentUserMember: boolean;
   currentUserDivisionRole: DivisionRole | null;
@@ -159,7 +176,12 @@ export interface Program {
   name: string;
   description: string;
   period: string;
+  picUid?: string;
   picName: string;
+  divisionId?: string;
+  kpiTarget?: number;
+  kpiCurrent?: number;
+  archivedAt?: string;
   status: ProgramStatus;
   createdBy: string;
   linkedEventCount: number;
@@ -216,6 +238,7 @@ export interface CampusEvent {
   committeeCount: number;
   completedTasks: number;
   totalTasks: number;
+  archivedAt?: string;
   createdBy: string;
   eventDivisions: EventDivision[];
   committeeMembers: EventMember[];
@@ -229,12 +252,16 @@ export interface TaskItem {
   picUid: string;
   picName: string;
   picInitials: string;
+  assigneeUid?: string;
   priority: TaskPriority;
   status: TaskStatus;
   dueDate: string;
   contextType: TaskContextType;
   contextName: string;
   divisionName: string;
+  divisionId?: string;
+  programId?: string;
+  eventId?: string;
   createdBy: string;
   isAssignedToCurrentUser: boolean;
 }
@@ -248,6 +275,9 @@ export interface DocumentItem {
   category: DocumentCategory;
   contextType: TaskContextType;
   contextName: string;
+  divisionId?: string;
+  programId?: string;
+  eventId?: string;
   fileId: string;
   originalName: string;
   mimeType: string;
@@ -256,6 +286,9 @@ export interface DocumentItem {
   fileSize: string;
   uploadedByUid: string;
   uploadedBy: string;
+  updatedByUid?: string;
+  version?: number;
+  archivedAt?: string;
   updatedAt: string;
   visibility: DocumentVisibility;
 }
@@ -296,3 +329,195 @@ export interface OrganizationBundle {
   announcements: AnnouncementItem[];
   members: OrganizationMember[];
 }
+
+// ==================== AI Meeting Intelligence Types ====================
+
+export type MeetingCategory =
+  | 'Org Meeting'
+  | 'Division Sync'
+  | 'Event Committee'
+  | 'Class / Lecture'
+  | 'Workshop'
+  | 'Other';
+
+export type MeetingLanguage = 'id' | 'en' | 'mixed';
+
+export type MeetingVisibility =
+  | 'All Members'
+  | 'Coordinators & Core'
+  | 'Private (Host Only)';
+
+export type MeetingMediaKind = 'audio' | 'video' | 'none';
+
+export type MeetingStatus =
+  | 'draft'
+  | 'uploading'
+  | 'transcribing'
+  | 'summarizing'
+  | 'ready'
+  | 'error';
+
+export type InfographicFormat =
+  | 'mind_map'
+  | 'key_points'
+  | 'flow_diagram'
+  | 'timeline'
+  | 'decision_tree'
+  | 'stats';
+
+export interface TranscriptSegment {
+  id: string;
+  timestamp: string;
+  speaker: string;
+  text: string;
+}
+
+export interface MeetingTopic {
+  topic: string;
+  detail: string;
+}
+
+export interface MeetingActionItem {
+  task: string;
+  pic: string;
+  deadline: string;
+}
+
+export interface MeetingNumericalHighlight {
+  label: string;
+  value: number;
+  unit: string;
+  context: string;
+}
+
+export interface MeetingSummary {
+  executiveSummary: string;
+  keyPoints: string[];
+  importantTopics: MeetingTopic[];
+  decisions: string[];
+  actionItems: MeetingActionItem[];
+  importantQuestions: string[];
+  followUpRecommendations: string[];
+  numericalHighlights: MeetingNumericalHighlight[];
+}
+
+export interface InfographicItem {
+  label: string;
+  detail: string;
+  tag: string;
+  children: string[];
+}
+
+export interface InfographicStat {
+  label: string;
+  value: number;
+  unit: string;
+}
+
+export interface MeetingInfographic {
+  format: InfographicFormat;
+  title: string;
+  subtitle: string;
+  centerLabel: string;
+  items: InfographicItem[];
+  stats: InfographicStat[];
+}
+
+export interface MeetingRecord {
+  id: string;
+  organizationId: string;
+  title: string;
+  category: MeetingCategory;
+  meetingDate: string;
+  language: MeetingLanguage;
+  visibility: MeetingVisibility;
+  consentConfirmed: boolean;
+  consentConfirmedAt?: string;
+  participantsNote?: string;
+  linkedProgramId?: string;
+  linkedProgramName?: string;
+  linkedEventId?: string;
+  linkedEventName?: string;
+  mediaFileId?: string;
+  mediaName?: string;
+  mediaMimeType?: string;
+  mediaKind: MeetingMediaKind;
+  mediaSizeBytes: number;
+  durationSeconds: number;
+  status: MeetingStatus;
+  statusMessage?: string;
+  transcriptionModel?: string;
+  summaryModel?: string;
+  transcriptSegments: TranscriptSegment[];
+  transcriptEdited: boolean;
+  summary?: MeetingSummary;
+  infographic?: MeetingInfographic;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MeetingAiStatus {
+  aiConfigured: boolean;
+  maxUploadMb: number;
+  maxInlineTranscribeMb: number;
+  transcriptionModel: string;
+  videoTranscriptionModel: string;
+  summaryModel: string;
+}
+
+// ==================== Real-Time Organization Notifications ====================
+
+export type NotificationCategory =
+  | 'organization'
+  | 'program'
+  | 'event'
+  | 'task'
+  | 'division'
+  | 'announcement'
+  | 'meeting'
+  | 'member';
+
+export type NotificationAction =
+  | 'created'
+  | 'updated'
+  | 'deleted'
+  | 'status_changed'
+  | 'joined'
+  | 'left';
+
+export type NotificationAudienceScope =
+  | 'org'
+  | 'core'
+  | 'division'
+  | 'event'
+  | 'direct';
+
+export interface OrgNotification {
+  id: string;
+  organizationId: string;
+  category: NotificationCategory;
+  action: NotificationAction;
+  title: string;
+  detail?: string;
+  targetRoute: Exclude<NavRoute, 'profile'>;
+  targetId?: string;
+  audienceScope: NotificationAudienceScope;
+  targetDivisionId?: string;
+  targetEventId?: string;
+  targetUids?: string[];
+  actorUid: string;
+  actorName: string;
+  actorRole: string;
+  createdAt: string;
+}
+
+export interface NotificationReadState {
+  uid: string;
+  orgId: string;
+  lastReadAt: string | null;
+  readIds: string[];
+  updatedAt: string;
+}
+

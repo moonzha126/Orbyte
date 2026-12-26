@@ -28,6 +28,10 @@ import { Input, Select, Textarea } from './ui/Input';
 import { ProgressBar } from './ui/ProgressBar';
 import { UserAvatar } from './ui/UserAvatar';
 import { useFirebase } from '../context/FirebaseContext';
+import { useLanguage } from '../context/LanguageContext';
+import { useToast } from '../context/ToastContext';
+import { extractMentionedNames } from '../services/notificationService';
+import { computeDivisionDependencies, matchesTaskDivision } from '../lib/dateAndRelations';
 import {
   createDivision,
   createDivisionNote,
@@ -64,14 +68,16 @@ const TONE_META: Record<
   yellow: { bar: 'bg-[#ffd447]', badge: 'yellow', label: 'Retro Yellow' },
 };
 
-function formatReadableError(err: unknown, fallback: string): string {
+function formatReadableError(err: unknown, fallback: string, isId = false): string {
   if (!(err instanceof Error) || !err.message) return fallback;
   const msg = err.message.trim();
   if (msg.startsWith('{') && msg.endsWith('}')) {
     try {
       const parsed = JSON.parse(msg) as { error?: string };
       if (parsed.error && /permission/i.test(parsed.error)) {
-        return 'Access denied. Only verified division members can open this division workspace.';
+        return isId
+          ? 'Akses ditolak. Hanya anggota divisi terverifikasi yang dapat membuka ruang kerja divisi ini.'
+          : 'Access denied. Only verified division members can open this division workspace.';
       }
       if (parsed.error) return parsed.error;
     } catch {
@@ -99,6 +105,9 @@ export function DivisionsView({
   onDivisionsChange,
 }: DivisionsViewProps) {
   const { user, profile } = useFirebase();
+  const { dict, language, translateRole, translateStatus } = useLanguage();
+  const { toast } = useToast();
+  const isId = language === 'id';
   const isOrgOwner = organization.currentUserRole === 'Organization Owner';
   const canManageOrgDivisions = isManagerRole(organization.currentUserRole);
 
@@ -174,7 +183,13 @@ export function DivisionsView({
       } catch (err) {
         setWsMembers([]);
         setWsNotes([]);
-        setWsError(formatReadableError(err, 'Unable to load division workspace.'));
+        setWsError(
+          formatReadableError(
+            err,
+            isId ? 'Gagal memuat ruang kerja divisi.' : 'Unable to load division workspace.',
+            isId,
+          ),
+        );
       } finally {
         setWsLoading(false);
       }
@@ -194,7 +209,7 @@ export function DivisionsView({
         setJoinCodeSecret(null);
       }
     },
-    [organization.id, user, canManageOrgDivisions],
+    [organization.id, user, canManageOrgDivisions, isId],
   );
 
   useEffect(() => {
@@ -235,7 +250,7 @@ export function DivisionsView({
     if (!user || !profile) return;
     setFormError(null);
     if (!formName.trim()) {
-      setFormError('Enter a division name.');
+      setFormError(isId ? 'Masukkan nama divisi.' : 'Enter a division name.');
       return;
     }
     setFormBusy(true);
@@ -261,7 +276,11 @@ export function DivisionsView({
           ),
         );
         setShowEditor(false);
-        setOverviewNotice(`Updated "${formName.trim()}".`);
+        setOverviewNotice(
+          isId
+            ? `"${formName.trim()}" berhasil diperbarui.`
+            : `Updated "${formName.trim()}".`,
+        );
       } else {
         const result = await createDivision(organization.id, user, profile, {
           name: formName,
@@ -273,11 +292,19 @@ export function DivisionsView({
         onDivisionsChange([...divisions, result.division]);
         setShowEditor(false);
         setOverviewNotice(
-          `Created "${result.division.name}". Verification code: ${result.joinCode} — share it only with members of this division.`,
+          isId
+            ? `Berhasil membuat "${result.division.name}". Kode verifikasi: ${result.joinCode} — bagikan hanya kepada anggota divisi ini.`
+            : `Created "${result.division.name}". Verification code: ${result.joinCode} — share it only with members of this division.`,
         );
       }
     } catch (err) {
-      setFormError(formatReadableError(err, 'Unable to save division.'));
+      setFormError(
+        formatReadableError(
+          err,
+          isId ? 'Gagal menyimpan divisi.' : 'Unable to save division.',
+          isId,
+        ),
+      );
     } finally {
       setFormBusy(false);
     }
@@ -288,7 +315,9 @@ export function DivisionsView({
     if (!user || !profile || !unlockTarget) return;
     setUnlockError(null);
     if (!unlockCode.trim()) {
-      setUnlockError('Enter the verification code for this division.');
+      setUnlockError(
+        isId ? 'Masukkan kode verifikasi untuk divisi ini.' : 'Enter the verification code for this division.',
+      );
       return;
     }
     setUnlockBusy(true);
@@ -316,7 +345,13 @@ export function DivisionsView({
       setUnlockCode('');
       onSelectDivision(targetId);
     } catch (err) {
-      setUnlockError(formatReadableError(err, 'Invalid verification code.'));
+      setUnlockError(
+        formatReadableError(
+          err,
+          isId ? 'Kode verifikasi tidak valid.' : 'Invalid verification code.',
+          isId,
+        ),
+      );
     } finally {
       setUnlockBusy(false);
     }
@@ -335,7 +370,13 @@ export function DivisionsView({
       setCustomCodeInput(next);
       setOverviewNotice(null);
     } catch (err) {
-      setWsError(formatReadableError(err, 'Unable to update verification code.'));
+      setWsError(
+        formatReadableError(
+          err,
+          isId ? 'Gagal memperbarui kode verifikasi.' : 'Unable to update verification code.',
+          isId,
+        ),
+      );
     } finally {
       setCodeBusy(false);
     }
@@ -357,7 +398,11 @@ export function DivisionsView({
     if (!selectedDivision || !user || !profile) return;
     setNoteError(null);
     if (noteTitle.trim().length < 2 || !noteContent.trim()) {
-      setNoteError('Enter a title and message for the division note.');
+      setNoteError(
+        isId
+          ? 'Masukkan judul dan pesan untuk catatan divisi.'
+          : 'Enter a title and message for the division note.',
+      );
       return;
     }
     setNoteBusy(true);
@@ -365,6 +410,10 @@ export function DivisionsView({
       const roleLabel =
         selectedDivision.currentUserDivisionRole ??
         (isOrgOwner ? 'Organization Owner' : 'Division Member');
+      const mentionedNames = extractMentionedNames(
+        noteContent,
+        wsMembers.map((m) => m.fullName),
+      );
       const created = await createDivisionNote(
         organization.id,
         selectedDivision.id,
@@ -377,6 +426,10 @@ export function DivisionsView({
           resourceUrl: noteUrl,
           pinned: notePinned,
         },
+        {
+          divisionName: selectedDivision.name,
+          mentionedNames,
+        },
       );
       setWsNotes((prev) =>
         [created, ...prev].sort((a, b) => {
@@ -384,12 +437,18 @@ export function DivisionsView({
           return b.createdAt.localeCompare(a.createdAt);
         }),
       );
+      toast.success(
+        isId ? 'Catatan divisi diposting' : 'Division note posted',
+        created.title,
+      );
       setNoteTitle('');
       setNoteContent('');
       setNoteUrl('');
       setNotePinned(false);
     } catch (err) {
-      setNoteError(formatReadableError(err, 'Unable to post note.'));
+      setNoteError(
+        formatReadableError(err, isId ? 'Gagal memposting catatan.' : 'Unable to post note.', isId),
+      );
     } finally {
       setNoteBusy(false);
     }
@@ -398,7 +457,13 @@ export function DivisionsView({
   const handleTogglePin = async (note: DivisionNote) => {
     if (!selectedDivision) return;
     try {
-      await toggleDivisionNotePin(organization.id, selectedDivision.id, note.id, !note.pinned);
+      await toggleDivisionNotePin(
+        organization.id,
+        selectedDivision.id,
+        note.id,
+        !note.pinned,
+        note.title,
+      );
       setWsNotes((prev) =>
         prev
           .map((n) => (n.id === note.id ? { ...n, pinned: !n.pinned } : n))
@@ -408,17 +473,22 @@ export function DivisionsView({
           }),
       );
     } catch (err) {
-      setWsError(formatReadableError(err, 'Unable to update pin.'));
+      setWsError(
+        formatReadableError(err, isId ? 'Gagal memperbarui sematan.' : 'Unable to update pin.', isId),
+      );
     }
   };
 
   const handleDeleteNote = async (noteId: string) => {
     if (!selectedDivision) return;
+    const noteTitle = wsNotes.find((n) => n.id === noteId)?.title;
     try {
-      await deleteDivisionNote(organization.id, selectedDivision.id, noteId);
+      await deleteDivisionNote(organization.id, selectedDivision.id, noteId, noteTitle);
       setWsNotes((prev) => prev.filter((n) => n.id !== noteId));
     } catch (err) {
-      setWsError(formatReadableError(err, 'Unable to delete note.'));
+      setWsError(
+        formatReadableError(err, isId ? 'Gagal menghapus catatan.' : 'Unable to delete note.', isId),
+      );
     }
   };
 
@@ -440,22 +510,31 @@ export function DivisionsView({
       );
       onSelectDivision(null);
     } catch (err) {
-      setWsError(formatReadableError(err, 'Unable to leave division.'));
+      setWsError(
+        formatReadableError(err, isId ? 'Gagal keluar dari divisi.' : 'Unable to leave division.', isId),
+      );
     }
   };
 
   const handleDeleteDivision = async () => {
     if (!selectedDivision || !isOrgOwner) return;
     try {
+      const deletedName = selectedDivision.name;
+      const deps = computeDivisionDependencies(selectedDivision, tasks, [], [], divisions);
       await deleteDivision(
         organization.id,
         selectedDivision.id,
         joinCodeSecret ?? undefined,
+        deletedName,
+        deps,
       );
       onDivisionsChange(divisions.filter((d) => d.id !== selectedDivision.id));
+      toast.success(isId ? 'Divisi dihapus' : 'Division deleted', deletedName);
       onSelectDivision(null);
     } catch (err) {
-      setWsError(formatReadableError(err, 'Unable to delete division.'));
+      setWsError(
+        formatReadableError(err, isId ? 'Gagal menghapus divisi.' : 'Unable to delete division.', isId),
+      );
     }
   };
 
@@ -467,7 +546,13 @@ export function DivisionsView({
         prev.map((m) => (m.uid === member.uid ? { ...m, divisionRole: nextRole } : m)),
       );
     } catch (err) {
-      setWsError(formatReadableError(err, 'Unable to update member role.'));
+      setWsError(
+        formatReadableError(
+          err,
+          isId ? 'Gagal memperbarui peran anggota.' : 'Unable to update member role.',
+          isId,
+        ),
+      );
     }
   };
 
@@ -476,8 +561,17 @@ export function DivisionsView({
     try {
       await removeDivisionMember(organization.id, selectedDivision.id, member.uid);
       setWsMembers((prev) => prev.filter((m) => m.uid !== member.uid));
+      onDivisionsChange(
+        divisions.map((d) =>
+          d.id === selectedDivision.id
+            ? { ...d, memberCount: Math.max(0, d.memberCount - 1) }
+            : d,
+        ),
+      );
     } catch (err) {
-      setWsError(formatReadableError(err, 'Unable to remove member.'));
+      setWsError(
+        formatReadableError(err, isId ? 'Gagal menghapus anggota.' : 'Unable to remove member.', isId),
+      );
     }
   };
 
@@ -497,7 +591,13 @@ export function DivisionsView({
       }
       setConfirmAction(null);
     } catch (err) {
-      setConfirmError(formatReadableError(err, 'Action could not be completed.'));
+      setConfirmError(
+        formatReadableError(
+          err,
+          isId ? 'Tindakan tidak dapat diselesaikan.' : 'Action could not be completed.',
+          isId,
+        ),
+      );
     } finally {
       setConfirmBusy(false);
     }
@@ -509,17 +609,17 @@ export function DivisionsView({
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#191720]/60 dark:bg-[#0b1020]/78 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
-      aria-label={editingDivision ? 'Customize division' : 'Create division'}
+      aria-label={editingDivision ? (isId ? 'Sesuaikan divisi' : 'Customize division') : dict.divisions.addDivision}
     >
       <Card variant="default" padding="lg" className="w-full max-w-lg space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-xl font-bold">
-            {editingDivision ? 'Customize Division' : 'Create Division'}
+            {editingDivision ? (isId ? 'Sesuaikan Divisi' : 'Customize Division') : dict.divisions.addDivision}
           </h2>
           <button
             type="button"
             onClick={() => setShowEditor(false)}
-            aria-label="Close modal"
+            aria-label={dict.common.close}
             className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[var(--border-default)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -528,27 +628,27 @@ export function DivisionsView({
 
         <form onSubmit={(e) => void handleSaveDivision(e)} className="space-y-3.5">
           <Input
-            label="Division Name"
-            placeholder="e.g. Creative & Design"
+            label={isId ? 'Nama Divisi' : 'Division Name'}
+            placeholder={isId ? 'mis. Kreatif & Desain' : 'e.g. Creative & Design'}
             value={formName}
             onChange={(e) => setFormName(e.target.value)}
             required
           />
           <Textarea
-            label="Description"
-            placeholder="What responsibilities, internal notes, and workflows live in this division?"
+            label={dict.common.description}
+            placeholder={isId ? 'Tanggung jawab, catatan internal, dan alur kerja di divisi ini?' : 'What responsibilities, internal notes, and workflows live in this division?'}
             value={formDesc}
             onChange={(e) => setFormDesc(e.target.value)}
           />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
-              label="Coordinator Name"
-              placeholder="e.g. Nadia Putri"
+              label={isId ? 'Nama Koordinator' : 'Coordinator Name'}
+              placeholder={isId ? 'mis. Nadia Putri' : 'e.g. Nadia Putri'}
               value={formCoordinator}
               onChange={(e) => setFormCoordinator(e.target.value)}
             />
             <Select
-              label="Accent Color"
+              label={dict.settings.accentTone}
               value={formTone}
               onChange={(e) => setFormTone(e.target.value as AccentTone)}
               options={[
@@ -561,11 +661,11 @@ export function DivisionsView({
           </div>
           {!editingDivision ? (
             <Input
-              label="Verification Code (optional)"
-              placeholder="Leave blank to auto-generate (e.g. CREATIVE26)"
+              label={`${dict.divisions.verificationCode} (${dict.common.optional.toLowerCase()})`}
+              placeholder={isId ? 'Kosongkan untuk kode otomatis (mis. CREATIVE26)' : 'Leave blank to auto-generate (e.g. CREATIVE26)'}
               value={formCustomCode}
               onChange={(e) => setFormCustomCode(e.target.value.toUpperCase().replace(/\s+/g, ''))}
-              helperText="Only members with this exact code can enter and access the division workspace."
+              helperText={isId ? 'Hanya anggota dengan kode ini yang dapat masuk ke ruang divisi.' : 'Only members with this exact code can enter and access the division workspace.'}
             />
           ) : null}
 
@@ -580,10 +680,10 @@ export function DivisionsView({
 
           <div className="flex items-center justify-end gap-2 pt-2">
             <Button type="button" variant="outline" size="sm" onClick={() => setShowEditor(false)}>
-              Cancel
+              {dict.common.cancel}
             </Button>
             <Button type="submit" variant="primary" size="sm" disabled={formBusy}>
-              {formBusy ? 'Saving...' : editingDivision ? 'Save Changes' : 'Create Division'}
+              {formBusy ? dict.common.saving : editingDivision ? dict.common.saveChanges : dict.divisions.addDivision}
             </Button>
           </div>
         </form>
@@ -597,12 +697,12 @@ export function DivisionsView({
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#191720]/60 dark:bg-[#0b1020]/78 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
-      aria-label={`Verify access for ${unlockTarget.name}`}
+      aria-label={`${dict.divisions.verificationCode}: ${unlockTarget.name}`}
     >
       <Card variant="default" padding="lg" className="w-full max-w-md space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border-2 border-[#25232b] bg-[#ffd447] text-[#25232b] dark:border-[#ffbd69]/50 dark:bg-[#ffbd69]/18 dark:text-[#ffbd69]">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border-2 border-[#25232b] bg-[#ffd447] text-[#25232b] dark:border-[#ffe44d]/65 dark:bg-[#ffe44d]/20 dark:text-[#ffef66]">
               <Lock className="h-5 w-5" />
             </div>
             <div>
@@ -610,7 +710,7 @@ export function DivisionsView({
                 {unlockTarget.name}
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                Verification code required
+                {isId ? 'Kode verifikasi diperlukan' : 'Verification code required'}
               </p>
             </div>
           </div>
@@ -621,7 +721,7 @@ export function DivisionsView({
               setUnlockCode('');
               setUnlockError(null);
             }}
-            aria-label="Close modal"
+            aria-label={dict.common.close}
             className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[var(--border-default)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -629,12 +729,14 @@ export function DivisionsView({
         </div>
 
         <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-          This division workspace is restricted to verified members only. Enter the division verification code shared by your coordinator to unlock notes, links, and the member roster.
+          {isId
+            ? 'Ruang divisi ini hanya untuk anggota terverifikasi. Masukkan kode verifikasi yang dibagikan koordinator untuk membuka catatan, tautan, dan daftar anggota.'
+            : 'This division workspace is restricted to verified members only. Enter the division verification code shared by your coordinator to unlock notes, links, and the member roster.'}
         </p>
 
         <form onSubmit={(e) => void handleUnlockSubmit(e)} className="space-y-3">
           <Input
-            label="Division Verification Code"
+            label={dict.divisions.verificationCode}
             placeholder="e.g. A7K2M9PX"
             value={unlockCode}
             onChange={(e) => setUnlockCode(e.target.value.toUpperCase().replace(/\s+/g, ''))}
@@ -661,11 +763,11 @@ export function DivisionsView({
                 setUnlockError(null);
               }}
             >
-              Cancel
+              {dict.common.cancel}
             </Button>
             <Button type="submit" variant="primary" size="sm" disabled={unlockBusy}>
               <Unlock className="h-3.5 w-3.5" />
-              {unlockBusy ? 'Verifying...' : 'Verify & Enter'}
+              {unlockBusy ? (isId ? 'Memverifikasi...' : 'Verifying...') : dict.divisions.unlockDivision}
             </Button>
           </div>
         </form>
@@ -680,27 +782,37 @@ export function DivisionsView({
         <PageContainer
           meta={organization.shortName}
           title={selectedDivision.name}
-          description="Restricted division workspace."
+          description={isId ? 'Ruang kerja divisi terbatas.' : 'Restricted division workspace.'}
           action={
             <Button variant="outline" size="sm" onClick={() => onSelectDivision(null)}>
               <ArrowLeft className="h-3.5 w-3.5" />
-              All Divisions
+              {isId ? 'Semua Divisi' : 'All Divisions'}
             </Button>
           }
         >
           <Card variant="default" padding="lg" className="max-w-lg mx-auto text-center space-y-4">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[12px] border-2 border-[#25232b] bg-[#ffd447] text-[#25232b] dark:border-[#ffbd69]/50 dark:bg-[#ffbd69]/18 dark:text-[#ffbd69]">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[12px] border-2 border-[#25232b] bg-[#ffd447] text-[#25232b] dark:border-[#ffe44d]/65 dark:bg-[#ffe44d]/20 dark:text-[#ffef66]">
               <Lock className="h-6 w-6" />
             </div>
             <div className="space-y-1.5">
-              <h2 className="font-display text-xl font-bold">Members Only</h2>
+              <h2 className="font-display text-xl font-bold">
+                {isId ? 'Khusus Anggota' : 'Members Only'}
+              </h2>
               <p className="text-sm text-[var(--text-secondary)]">
-                You are not a verified member of <strong>{selectedDivision.name}</strong>. Enter the division verification code to gain access.
+                {isId ? (
+                  <>
+                    Anda bukan anggota terverifikasi dari <strong>{selectedDivision.name}</strong>. Masukkan kode verifikasi divisi untuk mendapatkan akses.
+                  </>
+                ) : (
+                  <>
+                    You are not a verified member of <strong>{selectedDivision.name}</strong>. Enter the division verification code to gain access.
+                  </>
+                )}
               </p>
             </div>
             <div className="flex justify-center gap-2">
               <Button variant="outline" size="sm" onClick={() => onSelectDivision(null)}>
-                Back
+                {dict.common.back}
               </Button>
               <Button
                 variant="primary"
@@ -712,7 +824,7 @@ export function DivisionsView({
                 }}
               >
                 <KeyRound className="h-3.5 w-3.5" />
-                Enter Code
+                {isId ? 'Masukkan Kode' : 'Enter Code'}
               </Button>
             </div>
           </Card>
@@ -721,28 +833,30 @@ export function DivisionsView({
       );
     }
 
-    const divisionTasks = tasks.filter((t) => t.divisionName === selectedDivision.name);
+    const divisionTasks = tasks.filter((t) => matchesTaskDivision(t, selectedDivision, divisions));
     const meta = TONE_META[selectedDivision.accentTone] ?? TONE_META.violet;
     const isDivLead = selectedDivision.currentUserDivisionRole === 'Division Coordinator';
 
     return (
       <PageContainer
-        meta={`${organization.shortName} · Division Workspace`}
+        meta={`${organization.shortName} · ${isId ? 'Ruang Kerja Divisi' : 'Division Workspace'}`}
         title={selectedDivision.name}
         description={
           selectedDivision.description ||
-          `Private workspace for verified members of ${selectedDivision.name}.`
+          (isId
+            ? `Ruang kerja privat untuk anggota terverifikasi ${selectedDivision.name}.`
+            : `Private workspace for verified members of ${selectedDivision.name}.`)
         }
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => onSelectDivision(null)}>
               <ArrowLeft className="h-3.5 w-3.5" />
-              All Divisions
+              {isId ? 'Semua Divisi' : 'All Divisions'}
             </Button>
             {canManageSelectedCode ? (
               <Button variant="secondary" size="sm" onClick={() => openEditModal(selectedDivision)}>
                 <Pencil className="h-3.5 w-3.5" />
-                Customize
+                {isId ? 'Sesuaikan' : 'Customize'}
               </Button>
             ) : null}
             {selectedDivision.isCurrentUserMember ? (
@@ -755,7 +869,7 @@ export function DivisionsView({
                 }}
               >
                 <LogOut className="h-3.5 w-3.5" />
-                Leave
+                {isId ? 'Keluar' : 'Leave'}
               </Button>
             ) : null}
             {isOrgOwner ? (
@@ -768,7 +882,7 @@ export function DivisionsView({
                 }}
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Delete
+                {dict.common.delete}
               </Button>
             ) : null}
           </div>
@@ -781,13 +895,18 @@ export function DivisionsView({
               tone={meta.badge}
               icon={<ShieldCheck className="h-3 w-3" />}
             >
-              {selectedDivision.currentUserDivisionRole ?? 'Organization Owner Access'}
+              {selectedDivision.currentUserDivisionRole
+                ? translateRole(selectedDivision.currentUserDivisionRole)
+                : isId
+                ? 'Akses Pemilik Organisasi'
+                : 'Organization Owner Access'}
             </Badge>
             <Badge tone="neutral" icon={<Users className="h-3 w-3" />}>
-              {wsMembers.length || selectedDivision.memberCount} verified members
+              {wsMembers.length || selectedDivision.memberCount}{' '}
+              {isId ? 'anggota terverifikasi' : 'verified members'}
             </Badge>
             <span className="font-mono text-xs text-[var(--text-muted)]">
-              Coordinator: {selectedDivision.coordinatorName}
+              {isId ? 'Koordinator' : 'Coordinator'}: {selectedDivision.coordinatorName}
             </span>
           </div>
 
@@ -805,33 +924,37 @@ export function DivisionsView({
             <Card variant="yellow" padding="md" className="space-y-3">
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-[#25232b] dark:text-[#ffbd69]">
+                  <div className="flex items-center gap-2 text-[#25232b] dark:text-[#ffef66]">
                     <KeyRound className="h-4 w-4" />
                     <h2 className="font-display text-base font-bold dark:text-[#f1f4ff]">
-                      Division Verification Code
+                      {isId ? 'Kode Verifikasi Divisi' : 'Division Verification Code'}
                     </h2>
                   </div>
-                  <p className="text-xs text-[#25232b]/80 dark:text-[#aab6d1]">
-                    Hidden from non-members and regular division members. Share this code only with teammates who belong in {selectedDivision.name}.
+                  <p className="text-xs text-[#25232b]/80 dark:text-[#d5def2]">
+                    {isId
+                      ? `Disembunyikan dari non-anggota dan anggota biasa. Bagikan kode ini hanya kepada rekan yang tergabung di ${selectedDivision.name}.`
+                      : `Hidden from non-members and regular division members. Share this code only with teammates who belong in ${selectedDivision.name}.`}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   {codeLoading ? (
-                    <span className="font-mono text-xs text-[#25232b] dark:text-[#aab6d1]">Loading code...</span>
+                    <span className="font-mono text-xs text-[#25232b] dark:text-[#d5def2]">
+                      {isId ? 'Memuat kode...' : 'Loading code...'}
+                    </span>
                   ) : joinCodeSecret ? (
                     <>
-                      <span className="rounded-[8px] border-2 border-[#25232b] bg-[#fffdf8] px-3 py-1.5 font-mono text-sm font-bold tracking-widest text-[#25232b] dark:border-[#ffbd69]/45 dark:bg-[#0f172a] dark:text-[#ffbd69]">
+                      <span className="rounded-[8px] border-2 border-[#25232b] bg-[#fffdf8] px-3 py-1.5 font-mono text-sm font-bold tracking-widest text-[#25232b] dark:border-[#ffe44d]/65 dark:bg-[#0f172a] dark:text-[#ffef66]">
                         {joinCodeSecret}
                       </span>
                       <Button variant="secondary" size="sm" onClick={() => void handleCopyCode()}>
                         {copiedCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                        {copiedCode ? 'Copied' : 'Copy'}
+                        {copiedCode ? dict.common.copied : dict.common.copy}
                       </Button>
                     </>
                   ) : (
-                    <span className="font-mono text-xs font-semibold text-[#25232b] dark:text-[#aab6d1]">
-                      No code set yet
+                    <span className="font-mono text-xs font-semibold text-[#25232b] dark:text-[#d5def2]">
+                      {isId ? 'Belum ada kode' : 'No code set yet'}
                     </span>
                   )}
                   <Button
@@ -841,7 +964,9 @@ export function DivisionsView({
                     onClick={() => void handleRotateCode(false)}
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    {joinCodeSecret ? 'Rotate Code' : 'Generate Code'}
+                    {joinCodeSecret
+                      ? isId ? 'Acak Ulang Kode' : 'Rotate Code'
+                      : isId ? 'Buat Kode' : 'Generate Code'}
                   </Button>
                 </div>
               </div>
@@ -849,8 +974,8 @@ export function DivisionsView({
               <div className="flex flex-col gap-2 sm:flex-row sm:items-end border-t border-[#25232b]/20 dark:border-[#293550] pt-3">
                 <div className="flex-1 max-w-xs">
                   <Input
-                    label="Set Custom Code"
-                    placeholder="e.g. MEDIA2027"
+                    label={isId ? 'Atur Kode Kustom' : 'Set Custom Code'}
+                    placeholder={isId ? 'mis. MEDIA2027' : 'e.g. MEDIA2027'}
                     value={customCodeInput}
                     onChange={(e) => setCustomCodeInput(e.target.value.toUpperCase().replace(/\s+/g, ''))}
                   />
@@ -861,7 +986,7 @@ export function DivisionsView({
                   disabled={codeBusy || customCodeInput.trim().length < 4}
                   onClick={() => void handleRotateCode(true)}
                 >
-                  Save Custom Code
+                  {isId ? 'Simpan Kode Kustom' : 'Save Custom Code'}
                 </Button>
               </div>
             </Card>
@@ -871,23 +996,36 @@ export function DivisionsView({
             {/* Main Column: Private Division Notes */}
             <div className="lg:col-span-8 space-y-5">
               <Card variant="default" padding="md" className="space-y-3">
-                <h2 className="font-display text-lg font-bold">Post Division Update</h2>
+                <h2 className="font-display text-lg font-bold">
+                  {isId ? 'Posting Pembaruan Divisi' : 'Post Division Update'}
+                </h2>
                 <form onSubmit={(e) => void handleAddNote(e)} className="space-y-3">
                   <Input
-                    label="Title"
-                    placeholder="e.g. Weekly Meeting Notes / Design Brief"
+                    label={isId ? 'Judul' : 'Title'}
+                    placeholder={isId ? 'mis. Notulen Rapat Mingguan / Brief Desain' : 'e.g. Weekly Meeting Notes / Design Brief'}
                     value={noteTitle}
                     onChange={(e) => setNoteTitle(e.target.value)}
                   />
-                  <Textarea
-                    label="Message"
-                    placeholder="Write private updates, action items, or decisions visible only to division members..."
-                    value={noteContent}
-                    onChange={(e) => setNoteContent(e.target.value)}
-                  />
+                  <div className="space-y-1">
+                    <Textarea
+                      label={isId ? 'Pesan' : 'Message'}
+                      placeholder={
+                        isId
+                          ? 'Tulis pembaruan privat, tindak lanjut, atau keputusan yang hanya terlihat oleh anggota divisi...'
+                          : 'Write private updates, action items, or decisions visible only to division members...'
+                      }
+                      value={noteContent}
+                      onChange={(e) => setNoteContent(e.target.value)}
+                    />
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {isId
+                        ? 'Tip: ketik @nama anggota divisi untuk menyebut mereka di notifikasi.'
+                        : 'Tip: type @name to mention division teammates in the notification.'}
+                    </p>
+                  </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-end">
                     <Input
-                      label="Resource Link (optional)"
+                      label={isId ? 'Tautan Sumber Daya (opsional)' : 'Resource Link (optional)'}
                       placeholder="https://..."
                       value={noteUrl}
                       onChange={(e) => setNoteUrl(e.target.value)}
@@ -899,7 +1037,7 @@ export function DivisionsView({
                         onChange={(e) => setNotePinned(e.target.checked)}
                         className="h-4 w-4 rounded accent-[var(--brand-primary)]"
                       />
-                      Pin to top of division workspace
+                      {isId ? 'Sematkan di atas ruang kerja divisi' : 'Pin to top of division workspace'}
                     </label>
                   </div>
                   {noteError ? (
@@ -913,7 +1051,9 @@ export function DivisionsView({
                   <div className="flex justify-end">
                     <Button type="submit" variant="primary" size="sm" disabled={noteBusy}>
                       <Plus className="h-3.5 w-3.5" />
-                      {noteBusy ? 'Posting...' : 'Post to Division'}
+                      {noteBusy
+                        ? isId ? 'Memposting...' : 'Posting...'
+                        : isId ? 'Posting ke Divisi' : 'Post to Division'}
                     </Button>
                   </div>
                 </form>
@@ -921,19 +1061,23 @@ export function DivisionsView({
 
               <div className="space-y-3">
                 <h2 className="font-display text-lg font-bold">
-                  Division Notes &amp; Briefs ({wsNotes.length})
+                  {isId ? 'Catatan & Brief Divisi' : 'Division Notes & Briefs'} ({wsNotes.length})
                 </h2>
                 {wsLoading ? (
                   <Card variant="default" padding="md">
                     <p className="font-mono text-xs text-[var(--text-muted)]">
-                      Loading private workspace...
+                      {isId ? 'Memuat ruang kerja privat...' : 'Loading private workspace...'}
                     </p>
                   </Card>
                 ) : wsNotes.length === 0 ? (
                   <EmptyState
                     icon={<Layers className="h-5 w-5" />}
-                    title="No division notes yet"
-                    description="Post meeting notes, briefs, or resource links strictly for verified members of this division."
+                    title={isId ? 'Belum ada catatan divisi' : 'No division notes yet'}
+                    description={
+                      isId
+                        ? 'Posting notulen rapat, brief, atau tautan sumber daya khusus untuk anggota terverifikasi divisi ini.'
+                        : 'Post meeting notes, briefs, or resource links strictly for verified members of this division.'
+                    }
                   />
                 ) : (
                   wsNotes.map((note) => {
@@ -946,7 +1090,7 @@ export function DivisionsView({
                             <div className="flex flex-wrap items-center gap-2">
                               {note.pinned ? (
                                 <Badge tone="yellow" icon={<Pin className="h-3 w-3" />}>
-                                  Pinned
+                                  {isId ? 'Disematkan' : 'Pinned'}
                                 </Badge>
                               ) : null}
                               <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
@@ -954,7 +1098,7 @@ export function DivisionsView({
                               </h3>
                             </div>
                             <p className="font-mono text-[11px] text-[var(--text-muted)]">
-                              {note.authorName} · {note.authorRole}
+                              {note.authorName} · {translateRole(note.authorRole)}
                             </p>
                           </div>
                           {canModifyNote ? (
@@ -962,7 +1106,7 @@ export function DivisionsView({
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                title={note.pinned ? 'Unpin' : 'Pin'}
+                                title={note.pinned ? (isId ? 'Lepas sematan' : 'Unpin') : (isId ? 'Sematkan' : 'Pin')}
                                 onClick={() => void handleTogglePin(note)}
                               >
                                 <Pin className="h-3.5 w-3.5" />
@@ -970,7 +1114,7 @@ export function DivisionsView({
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                title="Delete note"
+                                title={isId ? 'Hapus catatan' : 'Delete note'}
                                 onClick={() => {
                                   setConfirmError(null);
                                   setConfirmAction({
@@ -1012,7 +1156,9 @@ export function DivisionsView({
             <div className="lg:col-span-4 space-y-5">
               <Card variant="default" padding="md" className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="font-display text-base font-bold">Verified Members</h2>
+                  <h2 className="font-display text-base font-bold">
+                    {isId ? 'Anggota Terverifikasi' : 'Verified Members'}
+                  </h2>
                   <span className="font-mono text-xs text-[var(--text-muted)]">
                     {wsMembers.length}
                   </span>
@@ -1037,13 +1183,17 @@ export function DivisionsView({
                             {member.fullName}
                           </div>
                           <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
-                            {member.divisionRole}
+                            {translateRole(member.divisionRole)}
                           </div>
                         </div>
                         {canManageMember ? (
                           <div className="flex items-center gap-1 shrink-0">
                             <select
-                              aria-label={`Change role for ${member.fullName}`}
+                              aria-label={
+                                isId
+                                  ? `Ubah peran untuk ${member.fullName}`
+                                  : `Change role for ${member.fullName}`
+                              }
                               value={member.divisionRole}
                               onChange={(e) =>
                                 void handleMemberRoleChange(
@@ -1053,12 +1203,18 @@ export function DivisionsView({
                               }
                               className="rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-1.5 py-1 font-mono text-[10px] text-[var(--text-primary)]"
                             >
-                              <option value="Division Member">Member</option>
-                              <option value="Division Coordinator">Lead</option>
+                              <option value="Division Member">
+                                {isId ? 'Anggota' : 'Member'}
+                              </option>
+                              <option value="Division Coordinator">
+                                {isId ? 'Ketua' : 'Lead'}
+                              </option>
                             </select>
                             <button
                               type="button"
-                              aria-label={`Remove ${member.fullName}`}
+                              aria-label={
+                                isId ? `Hapus ${member.fullName}` : `Remove ${member.fullName}`
+                              }
                               onClick={() => {
                                 setConfirmError(null);
                                 setConfirmAction({ kind: 'remove-member', member });
@@ -1077,18 +1233,20 @@ export function DivisionsView({
 
               <Card variant="default" padding="md" className="space-y-3">
                 <h2 className="font-display text-base font-bold">
-                  Linked Division Tasks ({divisionTasks.length})
+                  {isId ? 'Tugas Divisi Terkait' : 'Linked Division Tasks'} ({divisionTasks.length})
                 </h2>
                 <ProgressBar
                   value={selectedDivision.completedTasks}
                   max={Math.max(1, selectedDivision.totalTasks)}
                   tone={selectedDivision.accentTone}
-                  label="Completion"
+                  label={isId ? 'Penyelesaian' : 'Completion'}
                   showCount
                 />
                 {divisionTasks.length === 0 ? (
                   <p className="text-xs text-[var(--text-muted)]">
-                    Assign tasks to “{selectedDivision.name}” in My Tasks to track progress here.
+                    {isId
+                      ? `Tugaskan pekerjaan ke “${selectedDivision.name}” di Tugas Saya untuk melacak progres di sini.`
+                      : `Assign tasks to “${selectedDivision.name}” in My Tasks to track progress here.`}
                   </p>
                 ) : (
                   <ul className="space-y-2 pt-1">
@@ -1101,7 +1259,7 @@ export function DivisionsView({
                           {task.title}
                         </div>
                         <div className="font-mono text-[10px] text-[var(--text-muted)] mt-0.5">
-                          PIC: {task.picName} · {task.status.replace('_', ' ')}
+                          PIC: {task.picName} · {translateStatus(task.status)}
                         </div>
                       </li>
                     ))}
@@ -1118,34 +1276,48 @@ export function DivisionsView({
           open={Boolean(confirmAction)}
           title={
             confirmAction?.kind === 'delete-division'
-              ? `Delete "${selectedDivision.name}"?`
+              ? isId
+                ? `Hapus "${selectedDivision.name}"?`
+                : `Delete "${selectedDivision.name}"?`
               : confirmAction?.kind === 'leave-division'
-              ? `Leave "${selectedDivision.name}"?`
+              ? isId
+                ? `Keluar dari "${selectedDivision.name}"?`
+                : `Leave "${selectedDivision.name}"?`
               : confirmAction?.kind === 'delete-note'
-              ? 'Delete Note?'
+              ? isId ? 'Hapus Catatan?' : 'Delete Note?'
               : confirmAction?.kind === 'remove-member'
-              ? `Remove ${confirmAction.member.fullName}?`
-              : 'Confirm Action'
+              ? isId
+                ? `Hapus ${confirmAction.member.fullName}?`
+                : `Remove ${confirmAction.member.fullName}?`
+              : isId ? 'Konfirmasi Tindakan' : 'Confirm Action'
           }
           description={
             confirmAction?.kind === 'delete-division'
-              ? 'This permanently removes the division workspace, access rules, and verification code.'
+              ? isId
+                ? 'Ini akan menghapus permanen ruang kerja divisi, aturan akses, dan kode verifikasinya.'
+                : 'This permanently removes the division workspace, access rules, and verification code.'
               : confirmAction?.kind === 'leave-division'
-              ? 'You will need the verification code again to rejoin this division workspace.'
+              ? isId
+                ? 'Anda akan memerlukan kode verifikasi lagi untuk bergabung kembali ke ruang kerja divisi ini.'
+                : 'You will need the verification code again to rejoin this division workspace.'
               : confirmAction?.kind === 'delete-note'
-              ? `"${confirmAction.noteTitle}" will be permanently deleted from this division.`
+              ? isId
+                ? `"${confirmAction.noteTitle}" akan dihapus permanen dari divisi ini.`
+                : `"${confirmAction.noteTitle}" will be permanently deleted from this division.`
               : confirmAction?.kind === 'remove-member'
-              ? `${confirmAction.member.fullName} will lose access to ${selectedDivision.name} until they re-verify with the code.`
+              ? isId
+                ? `${confirmAction.member.fullName} akan kehilangan akses ke ${selectedDivision.name} hingga melakukan verifikasi ulang dengan kode.`
+                : `${confirmAction.member.fullName} will lose access to ${selectedDivision.name} until they re-verify with the code.`
               : ''
           }
           confirmLabel={
             confirmAction?.kind === 'delete-division'
-              ? 'Delete Division'
+              ? isId ? 'Hapus Divisi' : 'Delete Division'
               : confirmAction?.kind === 'leave-division'
-              ? 'Leave Division'
+              ? isId ? 'Keluar Divisi' : 'Leave Division'
               : confirmAction?.kind === 'delete-note'
-              ? 'Delete Note'
-              : 'Remove Member'
+              ? isId ? 'Hapus Catatan' : 'Delete Note'
+              : isId ? 'Hapus Anggota' : 'Remove Member'
           }
           tone={confirmAction?.kind === 'leave-division' ? 'warning' : 'danger'}
           busy={confirmBusy}
@@ -1162,14 +1334,18 @@ export function DivisionsView({
   // --- Overview Grid of All Divisions ---
   return (
     <PageContainer
-      meta={`${organization.shortName} · Protected Spaces`}
-      title="Divisions"
-      description="Create custom organization divisions guarded by verification codes. Only verified division members can open and collaborate inside each division workspace."
+      meta={`${organization.shortName} · ${isId ? 'Ruang Terlindungi' : 'Protected Spaces'}`}
+      title={dict.divisions.title}
+      description={
+        isId
+          ? 'Buat divisi organisasi kustom yang dilindungi kode verifikasi. Hanya anggota divisi terverifikasi yang dapat membuka dan berkolaborasi di dalam tiap ruang kerja divisi.'
+          : 'Create custom organization divisions guarded by verification codes. Only verified division members can open and collaborate inside each division workspace.'
+      }
       action={
         canManageOrgDivisions ? (
           <Button variant="primary" size="sm" onClick={openCreateModal}>
             <Plus className="h-3.5 w-3.5" />
-            Create Division
+            {isId ? 'Buat Divisi' : 'Create Division'}
           </Button>
         ) : null
       }
@@ -1184,7 +1360,7 @@ export function DivisionsView({
             <button
               type="button"
               onClick={() => setOverviewNotice(null)}
-              aria-label="Dismiss notice"
+              aria-label={isId ? 'Tutup pemberitahuan' : 'Dismiss notice'}
               className="shrink-0 cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
@@ -1195,13 +1371,17 @@ export function DivisionsView({
         {divisions.length === 0 ? (
           <EmptyState
             icon={<Layers className="h-5 w-5" />}
-            title="No divisions yet"
+            title={dict.divisions.noDivisions}
             description={
               canManageOrgDivisions
-                ? 'Create your first customizable division with a private verification code so members can join securely.'
+                ? isId
+                  ? 'Buat divisi kustom pertama Anda dengan kode verifikasi privat agar anggota dapat bergabung secara aman.'
+                  : 'Create your first customizable division with a private verification code so members can join securely.'
+                : isId
+                ? 'Minta pengelola organisasi Anda membuat divisi dan membagikan kode verifikasi Anda.'
                 : 'Ask your organization manager to create divisions and share your verification code.'
             }
-            actionLabel={canManageOrgDivisions ? 'Create Division' : undefined}
+            actionLabel={canManageOrgDivisions ? (isId ? 'Buat Divisi' : 'Create Division') : undefined}
             onAction={canManageOrgDivisions ? openCreateModal : undefined}
           />
         ) : (
@@ -1233,34 +1413,40 @@ export function DivisionsView({
                         </h2>
                         {div.isCurrentUserMember ? (
                           <Badge tone="mint" icon={<ShieldCheck className="h-3 w-3" />}>
-                            Joined
+                            {isId ? 'Tergabung' : 'Joined'}
                           </Badge>
                         ) : isOrgOwner ? (
                           <Badge tone="violet" icon={<Unlock className="h-3 w-3" />}>
-                            Owner
+                            {isId ? 'Pemilik' : 'Owner'}
                           </Badge>
                         ) : (
                           <Badge tone="neutral" icon={<Lock className="h-3 w-3" />}>
-                            Locked
+                            {isId ? 'Terkunci' : 'Locked'}
                           </Badge>
                         )}
                       </div>
 
                       <p className="text-sm leading-relaxed text-[var(--text-secondary)] line-clamp-2 min-h-[42px]">
                         {div.description ||
-                          'Private division workspace guarded by a verification code.'}
+                          (isId
+                            ? 'Ruang kerja divisi privat yang dilindungi kode verifikasi.'
+                            : 'Private division workspace guarded by a verification code.')}
                       </p>
 
                       <div className="flex items-center justify-between text-xs text-[var(--text-muted)] font-mono">
-                        <span className="truncate">Lead: {div.coordinatorName}</span>
-                        <span className="shrink-0">{div.memberCount} members</span>
+                        <span className="truncate">
+                          {isId ? 'Ketua' : 'Lead'}: {div.coordinatorName}
+                        </span>
+                        <span className="shrink-0">
+                          {div.memberCount} {isId ? 'anggota' : 'members'}
+                        </span>
                       </div>
 
                       <ProgressBar
                         value={div.completedTasks}
                         max={Math.max(1, div.totalTasks)}
                         tone={div.accentTone}
-                        label="Org tasks"
+                        label={isId ? 'Tugas org' : 'Org tasks'}
                       />
                     </div>
                   </div>
@@ -1269,11 +1455,13 @@ export function DivisionsView({
                     {canManageOrgDivisions ? (
                       <Button variant="ghost" size="sm" onClick={() => openEditModal(div)}>
                         <Pencil className="h-3.5 w-3.5" />
-                        Customize
+                        {isId ? 'Sesuaikan' : 'Customize'}
                       </Button>
                     ) : (
                       <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                        {unlocked ? 'Verified access' : 'Code required'}
+                        {unlocked
+                          ? isId ? 'Akses terverifikasi' : 'Verified access'
+                          : isId ? 'Perlu kode' : 'Code required'}
                       </span>
                     )}
 
@@ -1284,7 +1472,7 @@ export function DivisionsView({
                         onClick={() => onSelectDivision(div.id)}
                       >
                         <Unlock className="h-3.5 w-3.5" />
-                        Open Space
+                        {isId ? 'Buka Ruang' : 'Open Space'}
                       </Button>
                     ) : (
                       <Button
@@ -1297,7 +1485,7 @@ export function DivisionsView({
                         }}
                       >
                         <KeyRound className="h-3.5 w-3.5" />
-                        Enter Code
+                        {isId ? 'Masukkan Kode' : 'Enter Code'}
                       </Button>
                     )}
                   </div>

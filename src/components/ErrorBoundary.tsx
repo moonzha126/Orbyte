@@ -40,6 +40,12 @@ export class ErrorBoundary extends React.Component<
 
   render(): React.ReactNode {
     if (this.state.hasError) {
+      let isId = false;
+      try {
+        isId = window.localStorage.getItem('orbyte-language-preference') === 'id';
+      } catch {
+        // Ignore storage errors
+      }
       return (
         <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] p-6">
           <Card variant="default" padding="lg" className="max-w-md w-full space-y-4">
@@ -49,10 +55,12 @@ export class ErrorBoundary extends React.Component<
               </div>
               <div>
                 <h1 className="font-display text-lg font-bold text-[var(--text-primary)]">
-                  Something went wrong
+                  {isId ? 'Terjadi kesalahan' : 'Something went wrong'}
                 </h1>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Orbyte encountered a workspace error.
+                  {isId
+                    ? 'Orbyte mengalami kesalahan ruang kerja.'
+                    : 'Orbyte encountered a workspace error.'}
                 </p>
               </div>
             </div>
@@ -61,11 +69,11 @@ export class ErrorBoundary extends React.Component<
             </p>
             <div className="flex items-center justify-end gap-2">
               <Button variant="secondary" size="sm" onClick={this.handleReset}>
-                Try Again
+                {isId ? 'Coba Lagi' : 'Try Again'}
               </Button>
               <Button variant="primary" size="sm" onClick={() => window.location.reload()}>
                 <RotateCcw className="h-3.5 w-3.5" />
-                Reload
+                {isId ? 'Muat Ulang' : 'Reload'}
               </Button>
             </div>
           </Card>

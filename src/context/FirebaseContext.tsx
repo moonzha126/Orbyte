@@ -41,6 +41,20 @@ function readStoredLoginRole(): LoginRoleOption {
   return 'member';
 }
 
+export type WorkspaceViewMode = 'auto' | 'member';
+
+const VIEW_MODE_STORAGE_KEY = 'orbyte-workspace-view-mode';
+
+function readStoredViewMode(): WorkspaceViewMode {
+  try {
+    const raw = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+    if (raw === 'member' || raw === 'auto') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'auto';
+}
+
 interface FirebaseContextValue {
   authReady: boolean;
   user: User | null;
@@ -49,6 +63,8 @@ interface FirebaseContextValue {
   authError: string | null;
   preferredRole: LoginRoleOption;
   setPreferredRole: (role: LoginRoleOption) => void;
+  viewMode: WorkspaceViewMode;
+  setViewMode: (mode: WorkspaceViewMode) => void;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
   refreshProfile: (next: UserProfile) => void;
@@ -66,11 +82,23 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   const [preferredRole, setPreferredRoleState] = useState<LoginRoleOption>(() =>
     readStoredLoginRole(),
   );
+  const [viewMode, setViewModeState] = useState<WorkspaceViewMode>(() =>
+    readStoredViewMode(),
+  );
 
   const setPreferredRole = useCallback((role: LoginRoleOption) => {
     setPreferredRoleState(role);
     try {
       localStorage.setItem(LOGIN_ROLE_STORAGE_KEY, role);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const setViewMode = useCallback((mode: WorkspaceViewMode) => {
+    setViewModeState(mode);
+    try {
+      localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
     } catch {
       // ignore storage errors
     }
@@ -151,6 +179,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         authError,
         preferredRole,
         setPreferredRole,
+        viewMode,
+        setViewMode,
         signInWithGoogle,
         signOutUser,
         refreshProfile,

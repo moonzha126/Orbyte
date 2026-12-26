@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { Button } from './Button';
+import { useLanguage } from '../../context/LanguageContext';
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -23,14 +24,17 @@ export function ConfirmDialog({
   open,
   title,
   description,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
   tone = 'danger',
   busy = false,
   error = null,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const { dict } = useLanguage();
+  const effectiveConfirmLabel = confirmLabel ?? dict.confirm.defaultConfirm;
+  const effectiveCancelLabel = cancelLabel ?? dict.confirm.defaultCancel;
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -57,13 +61,13 @@ export function ConfirmDialog({
     >
       <button
         type="button"
-        aria-label="Close confirmation dialog"
+        aria-label={effectiveCancelLabel}
         disabled={busy}
         onClick={onCancel}
         className="absolute inset-0 bg-[#191720]/65 dark:bg-[#0b1020]/80 backdrop-blur-xs cursor-pointer disabled:cursor-default"
       />
 
-      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-[22px] border border-[var(--border-default)] bg-[var(--bg-surface-solid)]/96 dark:border-[#293550] dark:bg-[#131b30]/96 text-[var(--text-primary)] shadow-[var(--shadow-card)] backdrop-blur-2xl">
+      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-[22px] border border-[var(--border-default)] bg-[var(--bg-surface-solid)]/96 dark:border-[#293550] dark:bg-[#131b30]/96 text-[var(--text-primary)] shadow-[var(--shadow-card)] backdrop-blur-md">
         <div
           className={`h-1.5 w-full ${
             isDanger
@@ -108,7 +112,7 @@ export function ConfirmDialog({
               type="button"
               disabled={busy}
               onClick={onCancel}
-              aria-label="Cancel"
+              aria-label={effectiveCancelLabel}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:border-[var(--border-default)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
             >
               <X className="h-4 w-4" />
@@ -132,7 +136,7 @@ export function ConfirmDialog({
               disabled={busy}
               onClick={onCancel}
             >
-              {cancelLabel}
+              {effectiveCancelLabel}
             </Button>
             <Button
               type="button"
@@ -141,7 +145,7 @@ export function ConfirmDialog({
               disabled={busy}
               onClick={onConfirm}
             >
-              {busy ? 'Processing...' : confirmLabel}
+              {busy ? dict.common.processing : effectiveConfirmLabel}
             </Button>
           </div>
         </div>

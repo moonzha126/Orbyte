@@ -17,7 +17,7 @@ import { EmptyState } from './ui/EmptyState';
 import { UserAvatar } from './ui/UserAvatar';
 import { TaskDetailModal } from './TaskDetailModal';
 import { useFirebase } from '../context/FirebaseContext';
-import { formatShortDate } from '../data/mockData';
+import { useLanguage } from '../context/LanguageContext';
 import {
   isManagerRole,
   type CampusEvent,
@@ -47,8 +47,9 @@ interface CalendarEntry {
   isSpanContinuation?: boolean;
 }
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const WEEKDAYS_FULL = [
+const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAYS_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+const WEEKDAYS_FULL_EN = [
   'Sunday',
   'Monday',
   'Tuesday',
@@ -56,6 +57,15 @@ const WEEKDAYS_FULL = [
   'Thursday',
   'Friday',
   'Saturday',
+];
+const WEEKDAYS_FULL_ID = [
+  'Minggu',
+  'Senin',
+  'Selasa',
+  'Rabu',
+  'Kamis',
+  'Jumat',
+  'Sabtu',
 ];
 
 const ACCENT_STYLES: Record<
@@ -156,16 +166,16 @@ function getEventAccent(evt: CampusEvent): AccentKey {
   }
 }
 
-function getEventStatusLabel(status: CampusEvent['status']): string {
+function getEventStatusLabel(status: CampusEvent['status'], isId: boolean): string {
   switch (status) {
     case 'live':
-      return 'Ongoing';
+      return isId ? 'Berlangsung' : 'Ongoing';
     case 'preparation':
-      return 'Prep';
+      return isId ? 'Persiapan' : 'Prep';
     case 'completed':
-      return 'Done';
+      return isId ? 'Selesai' : 'Done';
     default:
-      return 'Upcoming';
+      return isId ? 'Mendatang' : 'Upcoming';
   }
 }
 
@@ -176,11 +186,11 @@ function getTaskAccent(task: TaskItem): AccentKey {
   return 'blue';
 }
 
-function getTaskTagLabel(task: TaskItem): string {
-  if (task.status === 'done') return 'Done';
-  if (task.priority === 'high') return 'High';
-  if (task.priority === 'medium') return 'Medium';
-  return 'Low';
+function getTaskTagLabel(task: TaskItem, isId: boolean): string {
+  if (task.status === 'done') return isId ? 'Selesai' : 'Done';
+  if (task.priority === 'high') return isId ? 'Tinggi' : 'High';
+  if (task.priority === 'medium') return isId ? 'Sedang' : 'Medium';
+  return isId ? 'Rendah' : 'Low';
 }
 
 function expandEventDates(evt: CampusEvent): { key: string; isContinuation: boolean }[] {
@@ -222,6 +232,10 @@ export function CalendarModule({
   onDeleteTask,
 }: CalendarModuleProps) {
   const { profile } = useFirebase();
+  const { dict, language, locale, translateRole, formatShortDate } = useLanguage();
+  const isId = language === 'id';
+  const weekdays = isId ? WEEKDAYS_ID : WEEKDAYS_EN;
+  const weekdaysFull = isId ? WEEKDAYS_FULL_ID : WEEKDAYS_FULL_EN;
   const today = useMemo(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -259,10 +273,12 @@ export function CalendarModule({
             dateKey: key,
             kind: 'event',
             title: evt.name,
-            subtitle: evt.location || 'Campus venue',
+            subtitle: evt.location || (isId ? 'Lokasi kampus' : 'Campus venue'),
             accent,
-            badgeLabel: isContinuation ? 'Event · Cont.' : getEventStatusLabel(evt.status),
-            secondaryTag: evt.programName ?? 'Event',
+            badgeLabel: isContinuation
+              ? isId ? 'Acara · Lanjutan' : 'Event · Cont.'
+              : getEventStatusLabel(evt.status, isId),
+            secondaryTag: evt.programName ?? (isId ? 'Acara' : 'Event'),
             metaText: evt.eventLeaderName || 'TBD',
             eventId: evt.id,
             isDone: evt.status === 'completed',
@@ -286,9 +302,9 @@ export function CalendarModule({
           title: tsk.title,
           subtitle: tsk.contextName || organization.shortName,
           accent: getTaskAccent(tsk),
-          badgeLabel: getTaskTagLabel(tsk),
-          secondaryTag: tsk.divisionName || 'Task',
-          metaText: tsk.picName || 'Unassigned',
+          badgeLabel: getTaskTagLabel(tsk, isId),
+          secondaryTag: tsk.divisionName || (isId ? 'Tugas' : 'Task'),
+          metaText: tsk.picName || (isId ? 'Belum ditugaskan' : 'Unassigned'),
           task: tsk,
           isDone: tsk.status === 'done',
         });
@@ -300,7 +316,7 @@ export function CalendarModule({
       if (a.kind !== b.kind) return a.kind === 'event' ? -1 : 1;
       return a.title.localeCompare(b.title);
     });
-  }, [events, tasks, kindFilter, divisionFilter, priorityFilter, organization.shortName]);
+  }, [events, tasks, kindFilter, divisionFilter, priorityFilter, organization.shortName, isId]);
 
   const entriesByDate = useMemo(() => {
     const map = new Map<string, CalendarEntry[]>();
@@ -318,7 +334,7 @@ export function CalendarModule({
   const selectedKey = toDateKey(selectedDate);
   const selectedDayEntries = entriesByDate.get(selectedKey) ?? [];
 
-  const monthTitle = currentMonth.toLocaleDateString('en-US', {
+  const monthTitle = currentMonth.toLocaleDateString(locale, {
     month: 'long',
     year: 'numeric',
   });
@@ -418,8 +434,8 @@ export function CalendarModule({
     }
   };
 
-  const firstName = (profile?.fullName || 'Member').split(' ')[0];
-  const selectedWeekdayLabel = selectedDate.toLocaleDateString('en-US', {
+  const firstName = (profile?.fullName || (isId ? 'Anggota' : 'Member')).split(' ')[0];
+  const selectedWeekdayLabel = selectedDate.toLocaleDateString(locale, {
     day: 'numeric',
     month: 'long',
     weekday: 'long',
@@ -427,17 +443,17 @@ export function CalendarModule({
 
   const headingText =
     viewMode === 'day'
-      ? selectedDate.toLocaleDateString('en-US', {
+      ? selectedDate.toLocaleDateString(locale, {
           weekday: 'long',
           day: 'numeric',
           month: 'long',
           year: 'numeric',
         })
       : viewMode === 'week'
-      ? `${weekDays[0].date.toLocaleDateString('en-US', {
+      ? `${weekDays[0].date.toLocaleDateString(locale, {
           day: 'numeric',
           month: 'short',
-        })} – ${weekDays[6].date.toLocaleDateString('en-US', {
+        })} – ${weekDays[6].date.toLocaleDateString(locale, {
           day: 'numeric',
           month: 'short',
           year: 'numeric',
@@ -463,7 +479,7 @@ export function CalendarModule({
                 {profile?.fullName || 'Member'}
               </div>
               <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
-                {organization.shortName} · {organization.currentUserRole}
+                {organization.shortName} · {translateRole(organization.currentUserRole)}
               </div>
             </div>
           </div>
@@ -477,7 +493,7 @@ export function CalendarModule({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  aria-label="Previous month"
+                  aria-label={dict.calendar.prevMonth}
                   onClick={() =>
                     setCurrentMonth(
                       (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1),
@@ -489,7 +505,7 @@ export function CalendarModule({
                 </button>
                 <button
                   type="button"
-                  aria-label="Next month"
+                  aria-label={dict.calendar.nextMonth}
                   onClick={() =>
                     setCurrentMonth(
                       (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1),
@@ -503,7 +519,7 @@ export function CalendarModule({
             </div>
 
             <div className="grid grid-cols-7 gap-y-1 text-center">
-              {WEEKDAYS.map((wd) => (
+              {weekdays.map((wd) => (
                 <div
                   key={wd}
                   className="pb-1 font-mono text-[10px] font-bold text-[var(--text-muted)]"
@@ -559,29 +575,40 @@ export function CalendarModule({
           <div className="flex items-start justify-between gap-2">
             <div>
               <h3 className="font-display text-lg sm:text-xl font-bold tracking-[-0.02em] text-[#25232b] dark:text-[#f1f4ff]">
-                Hello, {firstName}!
+                {isId ? `Halo, ${firstName}!` : `Hello, ${firstName}!`}
               </h3>
-              <p className="font-mono text-xs text-[#25232b]/80 dark:text-[#aab6d1]">
+              <p className="font-mono text-xs text-[#25232b]/80 dark:text-[#d5def2]">
                 {selectedWeekdayLabel}
               </p>
             </div>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#25232b]/20 bg-[#fffdf8]/90 text-[#25232b] dark:border-[#ffbd69]/40 dark:bg-[#ffbd69]/18 dark:text-[#ffbd69]">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#25232b]/20 bg-[#fffdf8]/90 text-[#25232b] dark:border-[#ffe44d]/60 dark:bg-[#ffe44d]/20 dark:text-[#ffef66]">
               <Sparkles className="h-4 w-4" />
             </div>
           </div>
-          <p className="text-sm leading-relaxed text-[#25232b]/90 dark:text-[#aab6d1]">
-            <strong className="dark:text-[#f1f4ff]">{weekCount}</strong> item{weekCount === 1 ? '' : 's'} this week and{' '}
-            <strong className="dark:text-[#f1f4ff]">{monthCount}</strong> in {currentMonth.toLocaleDateString('en-US', { month: 'long' })}.
+          <p className="text-sm leading-relaxed text-[#25232b]/90 dark:text-[#d5def2]">
+            {isId ? (
+              <>
+                <strong className="dark:text-[#f1f4ff]">{weekCount}</strong> item minggu ini dan{' '}
+                <strong className="dark:text-[#f1f4ff]">{monthCount}</strong> pada{' '}
+                {currentMonth.toLocaleDateString(locale, { month: 'long' })}.
+              </>
+            ) : (
+              <>
+                <strong className="dark:text-[#f1f4ff]">{weekCount}</strong> item{weekCount === 1 ? '' : 's'} this week and{' '}
+                <strong className="dark:text-[#f1f4ff]">{monthCount}</strong> in{' '}
+                {currentMonth.toLocaleDateString(locale, { month: 'long' })}.
+              </>
+            )}
           </p>
           {nextScheduledDate ? (
             <button
               type="button"
               onClick={() => handleSelectDate(nextScheduledDate)}
-              className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#25232b]/20 bg-[#fffdf8]/95 px-3 py-1.5 font-mono text-xs font-semibold text-[#25232b] hover:bg-[#fffdf8] dark:border-[#ffbd69]/40 dark:bg-[#19243c] dark:text-[#ffbd69] dark:hover:bg-[#202d48] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#25232b]/20 bg-[#fffdf8]/95 px-3 py-1.5 font-mono text-xs font-semibold text-[#25232b] hover:bg-[#fffdf8] dark:border-[#ffe44d]/60 dark:bg-[#19243c] dark:text-[#ffef66] dark:hover:bg-[#202d48] cursor-pointer"
             >
               <CalendarIcon className="h-3.5 w-3.5" />
-              Jump to{' '}
-              {nextScheduledDate.toLocaleDateString('en-US', {
+              {isId ? 'Ke ' : 'Jump to '}
+              {nextScheduledDate.toLocaleDateString(locale, {
                 month: 'short',
                 year: 'numeric',
               })}
@@ -592,28 +619,28 @@ export function CalendarModule({
         {/* Color Legend */}
         <Card variant="violet" padding="md" className="space-y-3">
           <div className="font-display text-sm font-bold text-[var(--text-primary)]">
-            Color Guide
+            {isId ? 'Panduan Warna' : 'Color Guide'}
           </div>
           <div className="grid grid-cols-2 gap-2.5 text-xs text-[var(--text-secondary)]">
             <div className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 rounded-full bg-[#ed719b] shrink-0" />
-              <span className="truncate">High / Live</span>
+              <span className="truncate">{isId ? 'Tinggi / Live' : 'High / Live'}</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 rounded-full bg-[#f0bc25] shrink-0" />
-              <span className="truncate">Medium / Prep</span>
+              <span className="truncate">{isId ? 'Sedang / Prep' : 'Medium / Prep'}</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 rounded-full bg-[#9678c7] shrink-0" />
-              <span className="truncate">Event Upcoming</span>
+              <span className="truncate">{isId ? 'Acara Mendatang' : 'Event Upcoming'}</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 rounded-full bg-[#54c4dc] shrink-0" />
-              <span className="truncate">Low Priority</span>
+              <span className="truncate">{isId ? 'Prioritas Rendah' : 'Low Priority'}</span>
             </div>
             <div className="flex items-center gap-2 col-span-2">
               <span className="h-2.5 w-2.5 rounded-full bg-[#55b9a8] shrink-0" />
-              <span>Completed Event / Task</span>
+              <span>{isId ? 'Acara / Tugas Selesai' : 'Completed Event / Task'}</span>
             </div>
           </div>
         </Card>
@@ -624,12 +651,12 @@ export function CalendarModule({
         <Card variant="default" padding="none" className="overflow-hidden w-full min-w-0">
           {/* Top Scope Tabs */}
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b-2 border-[#f1a4b9] px-3.5 sm:px-5 pt-4 pb-3">
-            <div className="flex w-full sm:w-auto flex-wrap items-center gap-x-3.5 gap-y-2 sm:gap-5" role="tablist" aria-label="Schedule category">
+            <div className="flex w-full sm:w-auto flex-wrap items-center gap-x-3.5 gap-y-2 sm:gap-5" role="tablist" aria-label={isId ? 'Kategori jadwal' : 'Schedule category'}>
               {(
                 [
-                  { id: 'all', label: 'All Schedule' },
-                  { id: 'event', label: 'Events' },
-                  { id: 'task', label: 'Tasks' },
+                  { id: 'all', label: isId ? 'Semua Jadwal' : 'All Schedule' },
+                  { id: 'event', label: dict.calendar.eventsLabel },
+                  { id: 'task', label: isId ? 'Tugas' : 'Tasks' },
                 ] as const
               ).map((tab) => {
                 const active = kindFilter === tab.id;
@@ -660,7 +687,7 @@ export function CalendarModule({
             </div>
 
             <div className="font-mono text-[11px] text-[var(--text-muted)] whitespace-nowrap">
-              {allEntries.length} total items
+              {allEntries.length} {isId ? 'total item' : 'total items'}
             </div>
           </div>
 
@@ -671,13 +698,13 @@ export function CalendarModule({
                 {headingText}
               </h2>
               <div className="flex items-center gap-1.5 shrink-0">
-                <Button variant="outline" size="sm" onClick={handlePrev} aria-label="Previous">
+                <Button variant="outline" size="sm" onClick={handlePrev} aria-label={isId ? 'Sebelumnya' : 'Previous'}>
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
                 <Button variant="secondary" size="sm" onClick={handleToday}>
-                  Today
+                  {dict.calendar.today}
                 </Button>
-                <Button variant="outline" size="sm" onClick={handleNext} aria-label="Next">
+                <Button variant="outline" size="sm" onClick={handleNext} aria-label={isId ? 'Berikutnya' : 'Next'}>
                   <ChevronRight className="h-4 w-4" />
                 </Button>
               </div>
@@ -687,13 +714,13 @@ export function CalendarModule({
               <div className="flex min-w-0 flex-wrap items-center gap-2.5 text-xs font-semibold text-[var(--text-secondary)]">
                 {divisionOptions.length > 0 && kindFilter !== 'event' ? (
                   <label className="flex min-w-0 max-w-full items-center gap-1.5">
-                    <span className="shrink-0">Division:</span>
+                    <span className="shrink-0">{isId ? 'Divisi:' : 'Division:'}</span>
                     <select
                       value={divisionFilter}
                       onChange={(e) => setDivisionFilter(e.target.value)}
                       className="min-w-0 max-w-[140px] sm:max-w-[200px] truncate rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-bold text-[#d94b7b] dark:text-[#ff8ab2] cursor-pointer"
                     >
-                      <option value="all">All</option>
+                      <option value="all">{dict.common.all}</option>
                       {divisionOptions.map((d) => (
                         <option key={d} value={d}>
                           {d}
@@ -705,7 +732,7 @@ export function CalendarModule({
 
                 {kindFilter !== 'event' ? (
                   <label className="flex min-w-0 max-w-full items-center gap-1.5">
-                    <span className="shrink-0">Priority:</span>
+                    <span className="shrink-0">{isId ? 'Prioritas:' : 'Priority:'}</span>
                     <select
                       value={priorityFilter}
                       onChange={(e) =>
@@ -713,10 +740,10 @@ export function CalendarModule({
                       }
                       className="min-w-0 max-w-[120px] sm:max-w-none rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-bold text-[#d94b7b] dark:text-[#ff8ab2] cursor-pointer"
                     >
-                      <option value="all">All</option>
-                      <option value="high">High</option>
-                      <option value="medium">Medium</option>
-                      <option value="low">Low</option>
+                      <option value="all">{dict.common.all}</option>
+                      <option value="high">{isId ? 'Tinggi' : 'High'}</option>
+                      <option value="medium">{isId ? 'Sedang' : 'Medium'}</option>
+                      <option value="low">{isId ? 'Rendah' : 'Low'}</option>
                     </select>
                   </label>
                 ) : null}
@@ -725,13 +752,13 @@ export function CalendarModule({
               <div
                 className="inline-flex shrink-0 rounded-[9px] border border-[var(--border-strong)] bg-[#6f7fa1] p-0.5 dark:bg-[#2c2a3a]"
                 role="tablist"
-                aria-label="Calendar view mode"
+                aria-label={isId ? 'Mode tampilan kalender' : 'Calendar view mode'}
               >
                 {(
                   [
-                    { id: 'day', label: 'Day' },
-                    { id: 'week', label: 'Week' },
-                    { id: 'month', label: 'Month' },
+                    { id: 'day', label: isId ? 'Hari' : 'Day' },
+                    { id: 'week', label: dict.calendar.week },
+                    { id: 'month', label: dict.calendar.month },
                   ] as const
                 ).map((mode) => {
                   const active = viewMode === mode.id;
@@ -762,7 +789,7 @@ export function CalendarModule({
               {/* Mobile compact full-width 7-column calendar (zero horizontal clipping) */}
               <div className="sm:hidden w-full">
                 <div className="grid grid-cols-7 border-b border-[var(--border-default)] bg-[var(--bg-surface-muted)]/60">
-                  {WEEKDAYS.map((wd) => (
+                  {weekdays.map((wd) => (
                     <div
                       key={wd}
                       className="py-2 text-center font-mono text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)] border-r border-[var(--border-subtle)] last:border-r-0"
@@ -832,7 +859,7 @@ export function CalendarModule({
                 <div className="min-w-[640px]">
                   {/* Weekday Header */}
                   <div className="grid grid-cols-7 border-b border-[var(--border-default)] bg-[var(--bg-surface-muted)]/60">
-                    {WEEKDAYS.map((wd) => (
+                    {weekdays.map((wd) => (
                       <div
                         key={wd}
                         className="px-2 py-2.5 text-center font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] border-r border-[var(--border-subtle)] last:border-r-0"
@@ -905,7 +932,7 @@ export function CalendarModule({
                                     <span
                                       className={`shrink-0 rounded-[4px] px-1 py-[1px] font-mono text-[8px] font-bold uppercase leading-none ${style.tag}`}
                                     >
-                                      {entry.kind === 'event' ? 'EVT' : entry.badgeLabel}
+                                      {entry.kind === 'event' ? (isId ? 'ACR' : 'EVT') : entry.badgeLabel}
                                     </span>
                                     <span
                                       className={`truncate text-[10px] font-semibold leading-tight text-[var(--text-primary)] ${
@@ -920,7 +947,7 @@ export function CalendarModule({
                             })}
                             {cellEntries.length > 3 ? (
                               <span className="px-1 font-mono text-[10px] font-bold text-[var(--brand-primary)]">
-                                +{cellEntries.length - 3} more
+                                +{cellEntries.length - 3} {isId ? 'lagi' : 'more'}
                               </span>
                             ) : null}
                           </div>
@@ -961,11 +988,11 @@ export function CalendarModule({
                             {wd.date.getDate()}
                           </span>
                           <span className="text-sm font-bold text-[var(--text-primary)]">
-                            {WEEKDAYS_FULL[wd.date.getDay()]}
+                            {weekdaysFull[wd.date.getDay()]}
                           </span>
                         </div>
                         <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                          {dayItems.length} item{dayItems.length === 1 ? '' : 's'}
+                          {dayItems.length} {isId ? 'item' : `item${dayItems.length === 1 ? '' : 's'}`}
                         </span>
                       </div>
                       {dayItems.length > 0 ? (
@@ -1014,13 +1041,13 @@ export function CalendarModule({
                 <div className="grid grid-cols-[92px_repeat(3,minmax(0,1fr))] border-b border-[var(--border-default)] bg-[var(--bg-surface-muted)]/60">
                   <div className="p-2.5 border-r border-[var(--border-subtle)]" />
                   <div className="p-2.5 text-center text-xs font-bold text-[var(--text-primary)] border-r border-[var(--border-subtle)]">
-                    Events
+                    {dict.calendar.eventsLabel}
                   </div>
                   <div className="p-2.5 text-center text-xs font-bold text-[var(--text-primary)] border-r border-[var(--border-subtle)]">
-                    Priority / Active Tasks
+                    {isId ? 'Tugas Prioritas / Aktif' : 'Priority / Active Tasks'}
                   </div>
                   <div className="p-2.5 text-center text-xs font-bold text-[var(--text-primary)]">
-                    Other / Done
+                    {isId ? 'Lainnya / Selesai' : 'Other / Done'}
                   </div>
                 </div>
 
@@ -1096,7 +1123,7 @@ export function CalendarModule({
                           {wd.date.getDate()}
                         </span>
                         <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                          {WEEKDAYS_FULL[wd.date.getDay()]}
+                          {weekdaysFull[wd.date.getDay()]}
                         </span>
                       </div>
                       {renderSlot(eventItems, isSelected && eventItems.length > 0)}
@@ -1116,8 +1143,12 @@ export function CalendarModule({
               {selectedDayEntries.length === 0 ? (
                 <EmptyState
                   icon={<CalendarIcon className="h-5 w-5" />}
-                  title="No events or tasks on this day"
-                  description="Pick another highlighted date on the mini calendar or switch to Month view to browse the full schedule."
+                  title={isId ? 'Tidak ada acara atau tugas hari ini' : 'No events or tasks on this day'}
+                  description={
+                    isId
+                      ? 'Pilih tanggal lain yang ditandai pada kalender mini atau beralih ke tampilan Bulan untuk melihat jadwal lengkap.'
+                      : 'Pick another highlighted date on the mini calendar or switch to Month view to browse the full schedule.'
+                  }
                 />
               ) : (
                 selectedDayEntries.map((entry) => {
@@ -1133,7 +1164,7 @@ export function CalendarModule({
                           <span
                             className={`rounded-[5px] px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${style.tag}`}
                           >
-                            {entry.kind === 'event' ? 'Event' : 'Task'} · {entry.badgeLabel}
+                            {entry.kind === 'event' ? (isId ? 'Acara' : 'Event') : (isId ? 'Tugas' : 'Task')} · {entry.badgeLabel}
                           </span>
                           {entry.secondaryTag ? (
                             <span className="font-mono text-[11px] text-[var(--text-muted)]">
@@ -1167,7 +1198,9 @@ export function CalendarModule({
                         e.stopPropagation();
                         handleEntryClick(entry);
                       }}>
-                        {entry.kind === 'event' ? 'Open Event' : 'View Task'}
+                        {entry.kind === 'event'
+                          ? isId ? 'Buka Acara' : 'Open Event'
+                          : isId ? 'Lihat Tugas' : 'View Task'}
                       </Button>
                     </div>
                   );
@@ -1183,17 +1216,21 @@ export function CalendarModule({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-1">
                 <h3 className="font-display text-lg sm:text-xl font-bold tracking-[-0.02em] text-[var(--text-primary)]">
-                  Schedule for {formatShortDate(selectedKey)}
+                  {isId
+                    ? `Jadwal untuk ${formatShortDate(selectedKey)}`
+                    : `Schedule for ${formatShortDate(selectedKey)}`}
                 </h3>
                 <p className="text-sm text-[var(--text-secondary)]">
                   {selectedDayEntries.length === 0
-                    ? 'No events or tasks due on this date.'
+                    ? dict.calendar.noItemsOnDay
+                    : isId
+                    ? `${selectedDayEntries.length} item terjadwal — klik item untuk melihat detail.`
                     : `${selectedDayEntries.length} scheduled item${selectedDayEntries.length === 1 ? '' : 's'} — click any item for details.`}
                 </p>
               </div>
               {selectedDayEntries.length > 0 ? (
                 <Badge tone="pink" icon={<CalendarIcon className="h-3 w-3" />}>
-                  {selectedDayEntries.length} item{selectedDayEntries.length === 1 ? '' : 's'}
+                  {selectedDayEntries.length} {isId ? 'item' : `item${selectedDayEntries.length === 1 ? '' : 's'}`}
                 </Badge>
               ) : null}
             </div>
@@ -1214,7 +1251,7 @@ export function CalendarModule({
                           <span
                             className={`rounded-[4px] px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${style.tag}`}
                           >
-                            {entry.kind === 'event' ? 'Event' : 'Task'} · {entry.badgeLabel}
+                            {entry.kind === 'event' ? (isId ? 'Acara' : 'Event') : (isId ? 'Tugas' : 'Task')} · {entry.badgeLabel}
                           </span>
                         </div>
                         <div
