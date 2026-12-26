@@ -232,7 +232,7 @@ service cloud.firestore {
         data.divisionName is string && data.divisionName.size() <= 80 &&
         isOptString(data, 'activeEventRole', 80) &&
         isOptString(data, 'inviteCode', 32) &&
-        data.status in ['Active', 'Invited'] &&
+        data.status in ['Active', 'Inactive', 'Invited'] &&
         data.joinedAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -320,21 +320,179 @@ service cloud.firestore {
 
     function isValidProgram(data, orgId, programId) {
       return data.keys().hasAll(['id', 'organizationId', 'name', 'description', 'period', 'picName', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'organizationId', 'name', 'description', 'period', 'picUid', 'picName', 'divisionId', 'kpiTarget', 'kpiCurrent', 'archivedAt', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'name', 'description', 'background', 'period', 'startDate', 'endDate',
+          'picUid', 'picName', 'divisionId',
+          'objectives', 'targetBeneficiaries', 'expectedOutput', 'expectedOutcome',
+          'successIndicators', 'baselineSummary', 'targetSummary', 'measurementMethods',
+          'estimatedBudget', 'realizedBudget', 'risksAndMitigation',
+          'rejectionReason', 'submittedAt', 'approvedByUid', 'approvedAt',
+          'kpiTarget', 'kpiCurrent', 'archivedAt', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
         data.id is string && data.id == programId && isValidId(data.id) &&
         data.organizationId is string && data.organizationId == orgId &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
-        data.description is string && data.description.size() <= 600 &&
+        data.description is string && data.description.size() <= 1200 &&
+        isOptString(data, 'background', 1600) &&
         data.period is string && data.period.size() <= 60 &&
+        isOptString(data, 'startDate', 20) &&
+        isOptString(data, 'endDate', 20) &&
         isOptSafeId(data, 'picUid') &&
         data.picName is string && data.picName.size() >= 1 && data.picName.size() <= 120 &&
         isOptSafeId(data, 'divisionId') &&
+        isOptString(data, 'objectives', 1200) &&
+        isOptString(data, 'targetBeneficiaries', 600) &&
+        isOptString(data, 'expectedOutput', 800) &&
+        isOptString(data, 'expectedOutcome', 800) &&
+        isOptString(data, 'successIndicators', 800) &&
+        isOptString(data, 'baselineSummary', 600) &&
+        isOptString(data, 'targetSummary', 600) &&
+        isOptString(data, 'measurementMethods', 800) &&
+        (!('estimatedBudget' in data) || (data.estimatedBudget is number && data.estimatedBudget >= 0 && data.estimatedBudget <= 100000000000)) &&
+        (!('realizedBudget' in data) || (data.realizedBudget is number && data.realizedBudget >= 0 && data.realizedBudget <= 100000000000)) &&
+        isOptString(data, 'risksAndMitigation', 1200) &&
+        isOptString(data, 'rejectionReason', 800) &&
+        (!('submittedAt' in data) || data.submittedAt == null || data.submittedAt is timestamp) &&
+        isOptSafeId(data, 'approvedByUid') &&
+        (!('approvedAt' in data) || data.approvedAt == null || data.approvedAt is timestamp) &&
         (!('kpiTarget' in data) || (data.kpiTarget is number && data.kpiTarget >= 0 && data.kpiTarget <= 100000000)) &&
         (!('kpiCurrent' in data) || (data.kpiCurrent is number && data.kpiCurrent >= 0 && data.kpiCurrent <= 100000000)) &&
         (!('archivedAt' in data) || data.archivedAt == null || data.archivedAt is timestamp) &&
-        data.status in ['planning', 'active', 'completed'] &&
+        data.status in [
+          'planning', 'active', 'completed',
+          'draft', 'submitted', 'approved', 'rejected', 'planned',
+          'in_progress', 'at_risk', 'on_hold', 'evaluated', 'archived'
+        ] &&
         data.createdBy is string && isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProgramTeamMember(data, orgId, programId, memberUid) {
+      return data.keys().hasAll(['uid', 'programId', 'organizationId', 'fullName', 'initials', 'role', 'responsibility', 'assignedByUid', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'programId', 'organizationId', 'fullName', 'initials', 'role', 'responsibility', 'assignedByUid', 'joinedAt', 'updatedAt']) &&
+        data.uid is string && data.uid == memberUid && isValidId(data.uid) &&
+        data.programId is string && data.programId == programId && isValidId(data.programId) &&
+        data.organizationId is string && data.organizationId == orgId && isValidId(data.organizationId) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 4 &&
+        data.role is string && data.role.size() >= 1 && data.role.size() <= 80 &&
+        data.responsibility is string && data.responsibility.size() <= 400 &&
+        data.assignedByUid is string && isValidId(data.assignedByUid) &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProgramMilestone(data, orgId, programId, milestoneId) {
+      return data.keys().hasAll(['id', 'programId', 'organizationId', 'title', 'description', 'targetDate', 'ownerName', 'criteria', 'taskIds', 'weight', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'programId', 'organizationId', 'title', 'description', 'targetDate', 'ownerUid', 'ownerName', 'criteria', 'taskIds', 'weight', 'status', 'completedAt', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id == milestoneId && isValidId(data.id) &&
+        data.programId is string && data.programId == programId && isValidId(data.programId) &&
+        data.organizationId is string && data.organizationId == orgId && isValidId(data.organizationId) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() <= 800 &&
+        data.targetDate is string && data.targetDate.size() <= 20 &&
+        isOptSafeId(data, 'ownerUid') &&
+        data.ownerName is string && data.ownerName.size() <= 120 &&
+        data.criteria is string && data.criteria.size() <= 600 &&
+        data.taskIds is list && data.taskIds.size() <= 50 &&
+        data.weight is number && data.weight > 0 && data.weight <= 1000 &&
+        data.status in ['not_started', 'in_progress', 'completed', 'at_risk'] &&
+        (!('completedAt' in data) || data.completedAt == null || data.completedAt is timestamp) &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProgramKpi(data, orgId, programId, kpiId) {
+      return data.keys().hasAll(['id', 'programId', 'organizationId', 'name', 'category', 'kpiType', 'measurementMethod', 'evidence', 'ownerName', 'reportingDate', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'programId', 'organizationId', 'name', 'category', 'kpiType',
+          'baseline', 'target', 'actual', 'unit',
+          'qualitativeTarget', 'qualitativeActual',
+          'measurementMethod', 'evidence', 'ownerUid', 'ownerName', 'reportingDate',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == kpiId && isValidId(data.id) &&
+        data.programId is string && data.programId == programId && isValidId(data.programId) &&
+        data.organizationId is string && data.organizationId == orgId && isValidId(data.organizationId) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.category in ['output', 'outcome', 'impact'] &&
+        data.kpiType in ['quantitative', 'qualitative'] &&
+        (!('baseline' in data) || (data.baseline is number && data.baseline >= -1000000000 && data.baseline <= 100000000000)) &&
+        (!('target' in data) || (data.target is number && data.target >= -1000000000 && data.target <= 100000000000)) &&
+        (!('actual' in data) || (data.actual is number && data.actual >= -1000000000 && data.actual <= 100000000000)) &&
+        isOptString(data, 'unit', 40) &&
+        isOptString(data, 'qualitativeTarget', 600) &&
+        isOptString(data, 'qualitativeActual', 600) &&
+        data.measurementMethod is string && data.measurementMethod.size() <= 600 &&
+        data.evidence is string && data.evidence.size() <= 800 &&
+        isOptSafeId(data, 'ownerUid') &&
+        data.ownerName is string && data.ownerName.size() <= 120 &&
+        data.reportingDate is string && data.reportingDate.size() <= 20 &&
+        data.updatedByUid is string && isValidId(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProgramStatusHistory(data, orgId, programId, entryId) {
+      return data.keys().hasAll(['id', 'programId', 'organizationId', 'fromStatus', 'toStatus', 'actorUid', 'actorName', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'programId', 'organizationId', 'fromStatus', 'toStatus', 'reason', 'actorUid', 'actorName', 'createdAt']) &&
+        data.id is string && data.id == entryId && isValidId(data.id) &&
+        data.programId is string && data.programId == programId && isValidId(data.programId) &&
+        data.organizationId is string && data.organizationId == orgId && isValidId(data.organizationId) &&
+        data.fromStatus is string && data.fromStatus.size() >= 1 && data.fromStatus.size() <= 40 &&
+        data.toStatus is string && data.toStatus.size() >= 1 && data.toStatus.size() <= 40 &&
+        isOptString(data, 'reason', 800) &&
+        data.actorUid is string && isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidProgramBudgetItem(data, orgId, programId, itemId) {
+      return data.keys().hasAll(['id', 'programId', 'organizationId', 'title', 'category', 'plannedAmount', 'realizedAmount', 'status', 'note', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'programId', 'organizationId', 'title', 'category', 'plannedAmount', 'realizedAmount', 'status', 'note', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id == itemId && isValidId(data.id) &&
+        data.programId is string && data.programId == programId && isValidId(data.programId) &&
+        data.organizationId is string && data.organizationId == orgId && isValidId(data.organizationId) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        data.plannedAmount is number && data.plannedAmount >= 0 && data.plannedAmount <= 100000000000 &&
+        data.realizedAmount is number && data.realizedAmount >= 0 && data.realizedAmount <= 100000000000 &&
+        data.status in ['planned', 'approved', 'spent'] &&
+        data.note is string && data.note.size() <= 600 &&
+        data.updatedByUid is string && isValidId(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProgramEvaluation(data, orgId, programId) {
+      return data.keys().hasAll(['programId', 'organizationId', 'objectiveAchievement', 'outputAchievement', 'outcomeAssessment', 'budgetPlanned', 'budgetRealized', 'timelinePerformance', 'obstacles', 'lessonsLearned', 'recommendations', 'status', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'programId', 'organizationId', 'objectiveAchievement', 'outputAchievement', 'outcomeAssessment',
+          'budgetPlanned', 'budgetRealized', 'timelinePerformance', 'obstacles', 'lessonsLearned', 'recommendations',
+          'status', 'reviewNote', 'submittedByUid', 'submittedByName', 'submittedAt',
+          'reviewedByUid', 'reviewedByName', 'reviewedAt', 'updatedAt'
+        ]) &&
+        data.programId is string && data.programId == programId && isValidId(data.programId) &&
+        data.organizationId is string && data.organizationId == orgId && isValidId(data.organizationId) &&
+        data.objectiveAchievement is string && data.objectiveAchievement.size() <= 1200 &&
+        data.outputAchievement is string && data.outputAchievement.size() <= 1200 &&
+        data.outcomeAssessment is string && data.outcomeAssessment.size() <= 1200 &&
+        data.budgetPlanned is number && data.budgetPlanned >= 0 && data.budgetPlanned <= 100000000000 &&
+        data.budgetRealized is number && data.budgetRealized >= 0 && data.budgetRealized <= 100000000000 &&
+        data.timelinePerformance is string && data.timelinePerformance.size() <= 1000 &&
+        data.obstacles is string && data.obstacles.size() <= 1200 &&
+        data.lessonsLearned is string && data.lessonsLearned.size() <= 1200 &&
+        data.recommendations is string && data.recommendations.size() <= 1200 &&
+        data.status in ['draft', 'submitted', 'finalized'] &&
+        isOptString(data, 'reviewNote', 1000) &&
+        isOptSafeId(data, 'submittedByUid') &&
+        isOptString(data, 'submittedByName', 120) &&
+        (!('submittedAt' in data) || data.submittedAt == null || data.submittedAt is timestamp) &&
+        isOptSafeId(data, 'reviewedByUid') &&
+        isOptString(data, 'reviewedByName', 120) &&
+        (!('reviewedAt' in data) || data.reviewedAt == null || data.reviewedAt is timestamp) &&
         data.updatedAt is timestamp;
     }
 
@@ -378,7 +536,14 @@ service cloud.firestore {
 
     function isValidTaskItem(data, orgId, taskId) {
       return data.keys().hasAll(['id', 'organizationId', 'title', 'description', 'picUid', 'picName', 'picInitials', 'priority', 'status', 'dueDate', 'contextType', 'contextName', 'divisionName', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'organizationId', 'title', 'description', 'picUid', 'picName', 'picInitials', 'assigneeUid', 'priority', 'status', 'dueDate', 'contextType', 'contextName', 'divisionName', 'divisionId', 'programId', 'eventId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'title', 'description', 'picUid', 'picName', 'picInitials', 'assigneeUid',
+          'priority', 'status', 'startDate', 'dueDate', 'contextType', 'contextName',
+          'divisionName', 'divisionId', 'programId', 'eventId', 'milestoneId',
+          'attachments', 'submissionEvidence', 'submittedAt',
+          'reviewerUid', 'reviewerName', 'reviewFeedback', 'reviewedAt',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
         data.id is string && data.id == taskId && isValidId(data.id) &&
         data.organizationId is string && data.organizationId == orgId &&
         data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
@@ -388,7 +553,8 @@ service cloud.firestore {
         data.picInitials is string && data.picInitials.size() >= 1 && data.picInitials.size() <= 4 &&
         isOptSafeId(data, 'assigneeUid') &&
         data.priority in ['low', 'medium', 'high'] &&
-        data.status in ['todo', 'in_progress', 'in_review', 'done'] &&
+        data.status in ['todo', 'in_progress', 'in_review', 'revision_required', 'done'] &&
+        isOptString(data, 'startDate', 20) &&
         data.dueDate is string && data.dueDate.size() >= 8 && data.dueDate.size() <= 20 &&
         data.contextType in ['organization', 'program', 'event'] &&
         data.contextName is string && data.contextName.size() >= 1 && data.contextName.size() <= 140 &&
@@ -396,6 +562,14 @@ service cloud.firestore {
         isOptSafeId(data, 'divisionId') &&
         isOptSafeId(data, 'programId') &&
         isOptSafeId(data, 'eventId') &&
+        isOptSafeId(data, 'milestoneId') &&
+        (!('attachments' in data) || (data.attachments is list && data.attachments.size() <= 10)) &&
+        isOptString(data, 'submissionEvidence', 1000) &&
+        (!('submittedAt' in data) || data.submittedAt == null || data.submittedAt is timestamp) &&
+        isOptSafeId(data, 'reviewerUid') &&
+        isOptString(data, 'reviewerName', 120) &&
+        isOptString(data, 'reviewFeedback', 1000) &&
+        (!('reviewedAt' in data) || data.reviewedAt == null || data.reviewedAt is timestamp) &&
         data.createdBy is string && isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -415,7 +589,7 @@ service cloud.firestore {
         isOptSafeId(data, 'divisionId') &&
         isOptSafeId(data, 'programId') &&
         isOptSafeId(data, 'eventId') &&
-        data.visibility in ['All Members', 'Coordinators & Core', 'Committee Only'] &&
+        data.visibility in ['All Members', 'Coordinators & Core', 'Division', 'Committee Only', 'Private'] &&
         data.fileId is string && isValidId(data.fileId) &&
         data.originalName is string && data.originalName.size() >= 1 && data.originalName.size() <= 240 &&
         data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120 &&
@@ -513,6 +687,24 @@ service cloud.firestore {
         (!('lastReadAt' in data) || data.lastReadAt == null || data.lastReadAt is timestamp) &&
         data.readIds is list && data.readIds.size() <= 100 &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidRoleHistoryEntry(data, orgId, entryId) {
+      return data.keys().hasAll(['id', 'organizationId', 'targetUid', 'targetName', 'scope', 'previousRole', 'newRole', 'actorUid', 'actorName', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'targetUid', 'targetName', 'scope', 'scopeId', 'scopeName', 'previousRole', 'newRole', 'note', 'actorUid', 'actorName', 'createdAt']) &&
+        data.id is string && data.id == entryId && isValidId(data.id) &&
+        data.organizationId is string && data.organizationId == orgId && isValidId(data.organizationId) &&
+        data.targetUid is string && isValidId(data.targetUid) &&
+        data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 120 &&
+        data.scope in ['organization', 'division', 'program', 'event', 'membership_status', 'ownership'] &&
+        isOptSafeId(data, 'scopeId') &&
+        isOptString(data, 'scopeName', 120) &&
+        data.previousRole is string && data.previousRole.size() >= 1 && data.previousRole.size() <= 80 &&
+        data.newRole is string && data.newRole.size() >= 1 && data.newRole.size() <= 80 &&
+        isOptString(data, 'note', 240) &&
+        data.actorUid is string && isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        data.createdAt is timestamp;
     }
 
     // ---------- Admins ----------
@@ -653,12 +845,23 @@ service cloud.firestore {
       allow update: if isValidId(orgId) &&
         isValidOrganization(incoming(), orgId) &&
         incoming().id == existing().id &&
-        incoming().ownerUid == existing().ownerUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          (isOrgOwner(orgId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'shortName', 'type', 'period', 'description', 'accentTone', 'inviteCode', 'contactEmail', 'updatedAt'])) ||
-          isAdmin()
+          (
+            incoming().ownerUid == existing().ownerUid &&
+            (
+              (isOrgOwner(orgId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'shortName', 'type', 'period', 'description', 'accentTone', 'inviteCode', 'contactEmail', 'updatedAt'])) ||
+              isAdmin()
+            )
+          ) ||
+          (
+            isOrgOwner(orgId) &&
+            incoming().ownerUid != existing().ownerUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt']) &&
+            exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(incoming().ownerUid)) &&
+            get(/databases/$(database)/documents/organizations/$(orgId)/members/$(incoming().ownerUid)).data.status == 'Active'
+          )
         );
       allow delete: if isValidId(orgId) && (isOrgOwner(orgId) || isAdmin());
 
@@ -862,6 +1065,12 @@ service cloud.firestore {
                 'joinCode' in incoming() &&
                 isValidDivisionCodeForJoin(incoming().joinCode, orgId, divisionId)
               ) ||
+              // Flow C: This division's Coordinator adding an existing org member directly as Division Member
+              (
+                isDivisionCoordinator(orgId, divisionId) &&
+                incoming().divisionRole == 'Division Member' &&
+                exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(memberUid))
+              ) ||
               isOrgOwner(orgId) ||
               isAdmin()
             );
@@ -938,6 +1147,12 @@ service cloud.firestore {
           incoming().createdBy == request.auth.uid &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
+          (
+            incoming().status in ['draft', 'planning', 'planned'] ||
+            isOrgOwner(orgId) ||
+            isAdmin() ||
+            (isCoreOfficer(orgId) && !(incoming().status in ['approved', 'rejected', 'evaluated']))
+          ) &&
           (isCoreOfficer(orgId) || getAfter(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid || isAdmin());
         allow update: if isValidId(orgId) &&
           isValidId(programId) &&
@@ -948,11 +1163,205 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           (
-            (isCoreOfficer(orgId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'period', 'picUid', 'picName', 'divisionId', 'kpiTarget', 'kpiCurrent', 'archivedAt', 'status', 'updatedAt'])) ||
-            (existing().status != 'completed' && isProgramChair(orgId, programId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'period', 'divisionId', 'kpiTarget', 'kpiCurrent', 'status', 'updatedAt'])) ||
-            isAdmin()
+            // Tier 1: Organization Owner / Platform Admin can approve, reject, evaluate, reassign chair, archive, and update all program fields
+            ((isOrgOwner(orgId) || isAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'background', 'period', 'startDate', 'endDate',
+              'picUid', 'picName', 'divisionId',
+              'objectives', 'targetBeneficiaries', 'expectedOutput', 'expectedOutcome',
+              'successIndicators', 'baselineSummary', 'targetSummary', 'measurementMethods',
+              'estimatedBudget', 'realizedBudget', 'risksAndMitigation',
+              'rejectionReason', 'submittedAt', 'approvedByUid', 'approvedAt',
+              'kpiTarget', 'kpiCurrent', 'archivedAt', 'status', 'updatedAt'
+            ])) ||
+            // Tier 2: Core Officers can manage planning & non-approval statuses (cannot approve/reject/evaluate)
+            (isCoreOfficer(orgId) &&
+              !(incoming().status in ['approved', 'rejected', 'evaluated'] && incoming().status != existing().status) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'description', 'background', 'period', 'startDate', 'endDate',
+                'picUid', 'picName', 'divisionId',
+                'objectives', 'targetBeneficiaries', 'expectedOutput', 'expectedOutcome',
+                'successIndicators', 'baselineSummary', 'targetSummary', 'measurementMethods',
+                'estimatedBudget', 'realizedBudget', 'risksAndMitigation',
+                'submittedAt', 'kpiTarget', 'kpiCurrent', 'archivedAt', 'status', 'updatedAt'
+              ])) ||
+            // Tier 3: Assigned Program Chair can update planning, timeline, budget, and submit/execute (cannot reassign chair or approve/reject/evaluate/archive)
+            (!(existing().status in ['evaluated', 'archived']) &&
+              isProgramChair(orgId, programId) &&
+              !(incoming().status in ['approved', 'rejected', 'evaluated', 'archived'] && incoming().status != existing().status) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'description', 'background', 'period', 'startDate', 'endDate',
+                'divisionId',
+                'objectives', 'targetBeneficiaries', 'expectedOutput', 'expectedOutcome',
+                'successIndicators', 'baselineSummary', 'targetSummary', 'measurementMethods',
+                'estimatedBudget', 'realizedBudget', 'risksAndMitigation',
+                'submittedAt', 'kpiTarget', 'kpiCurrent', 'status', 'updatedAt'
+              ]))
           );
         allow delete: if isValidId(orgId) && isValidId(programId) && (isOrgOwner(orgId) || isCoreOfficer(orgId) || isAdmin());
+
+        // ---------- Program Team ----------
+        match /team/{memberUid} {
+          allow get: if isValidId(orgId) && isValidId(programId) && isValidId(memberUid) && (isOrgMember(orgId) || isAdmin());
+          allow list: if isOrgMember(orgId) || isAdmin();
+          allow create: if isVerifiedSignedIn() &&
+            isValidId(orgId) &&
+            isValidId(programId) &&
+            isValidId(memberUid) &&
+            isValidProgramTeamMember(incoming(), orgId, programId, memberUid) &&
+            incoming().assignedByUid == request.auth.uid &&
+            incoming().joinedAt == request.time &&
+            incoming().updatedAt == request.time &&
+            (isOrgOwner(orgId) || isCoreOfficer(orgId) || isProgramChair(orgId, programId) || isAdmin());
+          allow update: if isValidId(orgId) &&
+            isValidId(programId) &&
+            isValidId(memberUid) &&
+            isValidProgramTeamMember(incoming(), orgId, programId, memberUid) &&
+            incoming().uid == existing().uid &&
+            incoming().programId == existing().programId &&
+            incoming().organizationId == existing().organizationId &&
+            incoming().joinedAt == existing().joinedAt &&
+            incoming().updatedAt == request.time &&
+            (isOrgOwner(orgId) || isCoreOfficer(orgId) || isProgramChair(orgId, programId) || isAdmin()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'responsibility', 'fullName', 'initials', 'assignedByUid', 'updatedAt']);
+          allow delete: if isValidId(orgId) && isValidId(programId) && isValidId(memberUid) && (
+            isOrgOwner(orgId) || isCoreOfficer(orgId) || isProgramChair(orgId, programId) || isAdmin()
+          );
+        }
+
+        // ---------- Program Milestones ----------
+        match /milestones/{milestoneId} {
+          allow get: if isValidId(orgId) && isValidId(programId) && isValidId(milestoneId) && (isOrgMember(orgId) || isAdmin());
+          allow list: if isOrgMember(orgId) || isAdmin();
+          allow create: if isVerifiedSignedIn() &&
+            isValidId(orgId) &&
+            isValidId(programId) &&
+            isValidId(milestoneId) &&
+            isValidProgramMilestone(incoming(), orgId, programId, milestoneId) &&
+            incoming().createdBy == request.auth.uid &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            (isOrgOwner(orgId) || isCoreOfficer(orgId) || isProgramChair(orgId, programId) || isAdmin());
+          allow update: if isValidId(orgId) &&
+            isValidId(programId) &&
+            isValidId(milestoneId) &&
+            isValidProgramMilestone(incoming(), orgId, programId, milestoneId) &&
+            incoming().id == existing().id &&
+            incoming().programId == existing().programId &&
+            incoming().organizationId == existing().organizationId &&
+            incoming().createdBy == existing().createdBy &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            (isOrgOwner(orgId) || isCoreOfficer(orgId) || isProgramChair(orgId, programId) || isAdmin()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'targetDate', 'ownerUid', 'ownerName', 'criteria', 'taskIds', 'weight', 'status', 'completedAt', 'updatedAt']);
+          allow delete: if isValidId(orgId) && isValidId(programId) && isValidId(milestoneId) && (
+            isOrgOwner(orgId) || isCoreOfficer(orgId) || isProgramChair(orgId, programId) || isAdmin()
+          );
+        }
+
+        // ---------- Program KPIs (Output, Outcome, Impact) ----------
+        match /kpis/{kpiId} {
+          allow get: if isValidId(orgId) && isValidId(programId) && isValidId(kpiId) && (isOrgMember(orgId) || isAdmin());
+          allow list: if isOrgMember(orgId) || isAdmin();
+          allow create: if isVerifiedSignedIn() &&
+            isValidId(orgId) &&
+            isValidId(programId) &&
+            isValidId(kpiId) &&
+            isValidProgramKpi(incoming(), orgId, programId, kpiId) &&
+            incoming().updatedByUid == request.auth.uid &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            (isOrgOwner(orgId) || isCoreOfficer(orgId) || isProgramChair(orgId, programId) || isAdmin());
+          allow update: if isValidId(orgId) &&
+            isValidId(programId) &&
+            isValidId(kpiId) &&
+            isValidProgramKpi(incoming(), orgId, programId, kpiId) &&
+            incoming().id == existing().id &&
+            incoming().programId == existing().programId &&
+            incoming().organizationId == existing().organizationId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedByUid == request.auth.uid &&
+            incoming().updatedAt == request.time &&
+            (isOrgOwner(orgId) || isCoreOfficer(orgId) || isProgramChair(orgId, programId) || isAdmin());
+          allow delete: if isValidId(orgId) && isValidId(programId) && isValidId(kpiId) && (
+            isOrgOwner(orgId) || isCoreOfficer(orgId) || isProgramChair(orgId, programId) || isAdmin()
+          );
+        }
+
+        // ---------- Program Status History (Append-Only Audit Trail) ----------
+        match /statusHistory/{entryId} {
+          allow get: if isValidId(orgId) && isValidId(programId) && isValidId(entryId) && (isOrgMember(orgId) || isAdmin());
+          allow list: if isOrgMember(orgId) || isAdmin();
+          allow create: if isVerifiedSignedIn() &&
+            isValidId(orgId) &&
+            isValidId(programId) &&
+            isValidId(entryId) &&
+            isValidProgramStatusHistory(incoming(), orgId, programId, entryId) &&
+            incoming().actorUid == request.auth.uid &&
+            incoming().createdAt == request.time &&
+            (isOrgOwner(orgId) || isCoreOfficer(orgId) || isProgramChair(orgId, programId) || isAdmin());
+          allow update, delete: if false;
+        }
+
+        // ---------- Program Budget Line Items ----------
+        match /budgetItems/{itemId} {
+          allow get: if isValidId(orgId) && isValidId(programId) && isValidId(itemId) && (isOrgMember(orgId) || isAdmin());
+          allow list: if isOrgMember(orgId) || isAdmin();
+          allow create: if isVerifiedSignedIn() &&
+            isValidId(orgId) &&
+            isValidId(programId) &&
+            isValidId(itemId) &&
+            isValidProgramBudgetItem(incoming(), orgId, programId, itemId) &&
+            incoming().updatedByUid == request.auth.uid &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            (isOrgOwner(orgId) || isCoreOfficer(orgId) || isProgramChair(orgId, programId) || isAdmin());
+          allow update: if isValidId(orgId) &&
+            isValidId(programId) &&
+            isValidId(itemId) &&
+            isValidProgramBudgetItem(incoming(), orgId, programId, itemId) &&
+            incoming().id == existing().id &&
+            incoming().programId == existing().programId &&
+            incoming().organizationId == existing().organizationId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedByUid == request.auth.uid &&
+            incoming().updatedAt == request.time &&
+            (isOrgOwner(orgId) || isCoreOfficer(orgId) || isProgramChair(orgId, programId) || isAdmin());
+          allow delete: if isValidId(orgId) && isValidId(programId) && isValidId(itemId) && (
+            isOrgOwner(orgId) || isCoreOfficer(orgId) || isProgramChair(orgId, programId) || isAdmin()
+          );
+        }
+
+        // ---------- Program Evaluation (Chair Submits, Owner Finalizes) ----------
+        match /evaluation/{evalId} {
+          allow get: if isValidId(orgId) && isValidId(programId) && isValidId(evalId) && (isOrgMember(orgId) || isAdmin());
+          allow list: if isOrgMember(orgId) || isAdmin();
+          allow create: if isVerifiedSignedIn() &&
+            isValidId(orgId) &&
+            isValidId(programId) &&
+            evalId == 'current' &&
+            isValidProgramEvaluation(incoming(), orgId, programId) &&
+            incoming().updatedAt == request.time &&
+            (
+              isOrgOwner(orgId) ||
+              isAdmin() ||
+              ((isCoreOfficer(orgId) || isProgramChair(orgId, programId)) && incoming().status in ['draft', 'submitted'])
+            );
+          allow update: if isValidId(orgId) &&
+            isValidId(programId) &&
+            evalId == 'current' &&
+            isValidProgramEvaluation(incoming(), orgId, programId) &&
+            incoming().programId == existing().programId &&
+            incoming().organizationId == existing().organizationId &&
+            incoming().updatedAt == request.time &&
+            (
+              isOrgOwner(orgId) ||
+              isAdmin() ||
+              (existing().status != 'finalized' &&
+                (isCoreOfficer(orgId) || isProgramChair(orgId, programId)) &&
+                incoming().status in ['draft', 'submitted'])
+            );
+          allow delete: if isValidId(orgId) && isValidId(programId) && (isOrgOwner(orgId) || isAdmin());
+        }
       }
 
       // ---------- Events ----------
@@ -1068,23 +1477,38 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           (
-            // Tier 1: Organization Owner / Platform Admin can manage all task fields including reopening done tasks
-            ((isOrgOwner(orgId) || isAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'picUid', 'picName', 'picInitials', 'assigneeUid', 'priority', 'status', 'dueDate', 'contextType', 'contextName', 'divisionName', 'divisionId', 'programId', 'eventId', 'updatedAt'])) ||
-            // Tier 2: Authorized Division Coordinator / Program Chair / Event Leader can manage scoped tasks
+            // Tier 1: Organization Owner / Platform Admin can manage all task fields including reopening done tasks and reviewing
+            ((isOrgOwner(orgId) || isAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'picUid', 'picName', 'picInitials', 'assigneeUid',
+              'priority', 'status', 'startDate', 'dueDate', 'contextType', 'contextName',
+              'divisionName', 'divisionId', 'programId', 'eventId', 'milestoneId',
+              'attachments', 'submissionEvidence', 'submittedAt',
+              'reviewerUid', 'reviewerName', 'reviewFeedback', 'reviewedAt', 'updatedAt'
+            ])) ||
+            // Tier 2: Core Officers / Authorized Division Coordinator / Program Chair / Event Leader can manage & review scoped tasks
             (
               (
+                isCoreOfficer(orgId) ||
                 (hasOptId(existing(), 'divisionId') && isDivisionCoordinator(orgId, existing().divisionId)) ||
                 (hasOptId(existing(), 'programId') && isProgramChair(orgId, existing().programId)) ||
                 (hasOptId(existing(), 'eventId') && isEventLeader(orgId, existing().eventId))
               ) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'picUid', 'picName', 'picInitials', 'assigneeUid', 'priority', 'status', 'dueDate', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'description', 'picUid', 'picName', 'picInitials', 'assigneeUid',
+                'priority', 'status', 'startDate', 'dueDate', 'milestoneId',
+                'attachments', 'submissionEvidence', 'submittedAt',
+                'reviewerUid', 'reviewerName', 'reviewFeedback', 'reviewedAt', 'updatedAt'
+              ])
             ) ||
-            // Tier 3: Assigned task owner (PIC/assigneeUid) can update status/details while task is not terminal 'done'
+            // Tier 3: Assigned task owner (PIC/assigneeUid) can update progress & submit evidence while task is not done (cannot self-approve or self-review)
             (
               existing().status != 'done' &&
               isOrgMember(orgId) &&
               (existing().picUid == request.auth.uid || (('assigneeUid' in existing()) && existing().assigneeUid == request.auth.uid)) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priority', 'description', 'dueDate', 'updatedAt'])
+              !(incoming().status in ['done', 'revision_required'] && incoming().status != existing().status) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'description', 'attachments', 'submissionEvidence', 'submittedAt', 'updatedAt'
+              ])
             )
           );
         allow delete: if isValidId(orgId) && isValidId(taskId) && (
@@ -1101,19 +1525,23 @@ service cloud.firestore {
       match /documents/{docId} {
         allow get: if isValidId(orgId) && isValidId(docId) && (
           isAdmin() ||
-          isCoreOfficer(orgId) ||
+          isOrgOwner(orgId) ||
+          (isOrgMember(orgId) && existing().uploadedByUid == request.auth.uid) ||
+          (existing().visibility != 'Private' && isCoreOfficer(orgId)) ||
           (isOrgMember(orgId) && (
             existing().visibility == 'All Members' ||
-            existing().uploadedByUid == request.auth.uid ||
+            (existing().visibility == 'Division' && hasOptId(existing(), 'divisionId') && isDivisionMember(orgId, existing().divisionId)) ||
             (existing().visibility == 'Committee Only' && hasOptId(existing(), 'eventId') && isEventCommitteeMember(orgId, existing().eventId)) ||
             (existing().visibility == 'Coordinators & Core' && hasOptId(existing(), 'divisionId') && isDivisionCoordinator(orgId, existing().divisionId))
           ))
         );
         allow list: if isAdmin() ||
-          isCoreOfficer(orgId) ||
+          isOrgOwner(orgId) ||
+          (isOrgMember(orgId) && resource.data.uploadedByUid == request.auth.uid) ||
+          (resource.data.visibility != 'Private' && isCoreOfficer(orgId)) ||
           (isOrgMember(orgId) && (
             resource.data.visibility == 'All Members' ||
-            resource.data.uploadedByUid == request.auth.uid ||
+            (resource.data.visibility == 'Division' && hasOptId(resource.data, 'divisionId') && isDivisionMember(orgId, resource.data.divisionId)) ||
             (resource.data.visibility == 'Committee Only' && hasOptId(resource.data, 'eventId') && isEventCommitteeMember(orgId, resource.data.eventId)) ||
             (resource.data.visibility == 'Coordinators & Core' && hasOptId(resource.data, 'divisionId') && isDivisionCoordinator(orgId, resource.data.divisionId))
           ));
@@ -1127,7 +1555,9 @@ service cloud.firestore {
           isOrgMember(orgId) &&
           (
             incoming().visibility == 'All Members' ||
+            incoming().visibility == 'Private' ||
             isCoreOfficer(orgId) ||
+            (incoming().visibility == 'Division' && hasOptId(incoming(), 'divisionId') && isDivisionMember(orgId, incoming().divisionId)) ||
             (incoming().visibility == 'Committee Only' && hasOptId(incoming(), 'eventId') && isEventCommitteeMember(orgId, incoming().eventId)) ||
             (incoming().visibility == 'Coordinators & Core' && hasOptId(incoming(), 'divisionId') && isDivisionCoordinator(orgId, incoming().divisionId))
           );
@@ -1144,19 +1574,22 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           (
-            ((isOrgOwner(orgId) || isCoreOfficer(orgId) || isAdmin()) &&
+            ((isOrgOwner(orgId) || isAdmin()) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'folder', 'category', 'contextType', 'contextName', 'divisionId', 'programId', 'eventId', 'visibility', 'version', 'archivedAt', 'updatedByUid', 'updatedAt'])) ||
-            ((
+            (existing().visibility != 'Private' && isCoreOfficer(orgId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'folder', 'category', 'contextType', 'contextName', 'divisionId', 'programId', 'eventId', 'visibility', 'version', 'archivedAt', 'updatedByUid', 'updatedAt'])) ||
+            (isOrgMember(orgId) && existing().uploadedByUid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'folder', 'category', 'contextType', 'contextName', 'divisionId', 'programId', 'eventId', 'visibility', 'version', 'archivedAt', 'updatedByUid', 'updatedAt'])) ||
+            (existing().visibility != 'Private' && (
               (hasOptId(existing(), 'eventId') && isEventLeader(orgId, existing().eventId)) ||
-              (hasOptId(existing(), 'divisionId') && isDivisionCoordinator(orgId, existing().divisionId)) ||
-              (isOrgMember(orgId) && existing().uploadedByUid == request.auth.uid)
+              (hasOptId(existing(), 'divisionId') && isDivisionCoordinator(orgId, existing().divisionId))
             ) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'folder', 'category', 'version', 'archivedAt', 'updatedByUid', 'updatedAt']))
           );
         allow delete: if isValidId(orgId) && isValidId(docId) && (
           isOrgOwner(orgId) ||
-          isCoreOfficer(orgId) ||
-          (hasOptId(existing(), 'eventId') && isEventLeader(orgId, existing().eventId)) ||
-          (hasOptId(existing(), 'divisionId') && isDivisionCoordinator(orgId, existing().divisionId)) ||
+          (existing().visibility != 'Private' && isCoreOfficer(orgId)) ||
+          (existing().visibility != 'Private' && hasOptId(existing(), 'eventId') && isEventLeader(orgId, existing().eventId)) ||
+          (existing().visibility != 'Private' && hasOptId(existing(), 'divisionId') && isDivisionCoordinator(orgId, existing().divisionId)) ||
           (isOrgMember(orgId) && existing().uploadedByUid == request.auth.uid) ||
           isAdmin()
         );
@@ -1301,6 +1734,23 @@ service cloud.firestore {
           );
         allow update: if false;
         allow delete: if isValidId(orgId) && isValidId(notificationId) && (isOrgOwner(orgId) || isAdmin());
+      }
+
+      // ---------- Role Assignment History (append-only audit log) ----------
+      match /roleHistory/{entryId} {
+        allow get, list: if isValidId(orgId) && (
+          isCoreOfficer(orgId) ||
+          isAdmin() ||
+          (isOrgMember(orgId) && resource.data.targetUid == request.auth.uid)
+        );
+        allow create: if isVerifiedSignedIn() &&
+          isValidId(orgId) &&
+          isValidId(entryId) &&
+          isValidRoleHistoryEntry(incoming(), orgId, entryId) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (isOrgOwner(orgId) || isCoreOfficer(orgId) || isAdmin());
+        allow update, delete: if false;
       }
     }
   }

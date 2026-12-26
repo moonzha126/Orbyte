@@ -282,7 +282,7 @@ export function NotificationBell({
         <div
           role="dialog"
           aria-label={isId ? 'Pusat notifikasi' : 'Notification center'}
-          className="fixed inset-x-3 top-16 z-50 sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-[372px] overflow-hidden rounded-[22px] border border-white/90 dark:border-[#293550] bg-white/96 dark:bg-[#131b30]/96 backdrop-blur-md shadow-[0_24px_56px_-18px_rgba(28,36,78,0.34)] dark:shadow-[0_24px_60px_-16px_rgba(0,0,0,0.82)] text-[var(--text-primary)]"
+          className="fixed inset-x-3.5 top-[60px] z-50 sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-[372px] overflow-hidden rounded-[18px] sm:rounded-[22px] border border-white/90 dark:border-[#293550] bg-white/96 dark:bg-[#131b30]/96 backdrop-blur-md shadow-[0_24px_56px_-18px_rgba(28,36,78,0.34)] dark:shadow-[0_24px_60px_-16px_rgba(0,0,0,0.82)] text-[var(--text-primary)]"
         >
           {/* Header */}
           <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3">

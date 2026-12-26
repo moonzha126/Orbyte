@@ -39,9 +39,22 @@ export type EventRole =
   | 'Event Division Coordinator'
   | 'Committee Member';
 
-export type TaskStatus = 'todo' | 'in_progress' | 'in_review' | 'done';
+export type TaskStatus = 'todo' | 'in_progress' | 'in_review' | 'revision_required' | 'done';
 export type TaskPriority = 'low' | 'medium' | 'high';
-export type ProgramStatus = 'planning' | 'active' | 'completed';
+export type ProgramStatus =
+  | 'planning'
+  | 'active'
+  | 'completed'
+  | 'draft'
+  | 'submitted'
+  | 'approved'
+  | 'rejected'
+  | 'planned'
+  | 'in_progress'
+  | 'at_risk'
+  | 'on_hold'
+  | 'evaluated'
+  | 'archived';
 export type EventStatus = 'upcoming' | 'preparation' | 'live' | 'completed';
 export type TaskContextType = 'organization' | 'program' | 'event';
 export type DocumentCategory =
@@ -54,7 +67,9 @@ export type DocumentCategory =
 export type DocumentVisibility =
   | 'All Members'
   | 'Coordinators & Core'
-  | 'Committee Only';
+  | 'Division'
+  | 'Committee Only'
+  | 'Private';
 
 export const CORE_OFFICER_ROLES: OrganizationRole[] = [
   'Organization Owner',
@@ -175,18 +190,163 @@ export interface Program {
   organizationId: string;
   name: string;
   description: string;
+  background?: string;
   period: string;
+  startDate?: string;
+  endDate?: string;
   picUid?: string;
   picName: string;
   divisionId?: string;
+  // Planning fields
+  objectives?: string;
+  targetBeneficiaries?: string;
+  expectedOutput?: string;
+  expectedOutcome?: string;
+  successIndicators?: string;
+  baselineSummary?: string;
+  targetSummary?: string;
+  measurementMethods?: string;
+  estimatedBudget?: number;
+  realizedBudget?: number;
+  risksAndMitigation?: string;
+  // Approval / lifecycle metadata
+  rejectionReason?: string;
+  submittedAt?: string;
+  approvedByUid?: string;
+  approvedAt?: string;
+  // Legacy KPI counters preserved for dual-read backward compatibility
   kpiTarget?: number;
   kpiCurrent?: number;
   archivedAt?: string;
+  updatedAt?: string;
   status: ProgramStatus;
   createdBy: string;
   linkedEventCount: number;
   completedTasks: number;
   totalTasks: number;
+}
+
+export interface ProgramTeamMember {
+  uid: string;
+  programId: string;
+  organizationId: string;
+  fullName: string;
+  initials: string;
+  role: string;
+  responsibility: string;
+  assignedByUid: string;
+  joinedAt: string;
+  updatedAt: string;
+}
+
+export type MilestoneStatus = 'not_started' | 'in_progress' | 'completed' | 'at_risk';
+
+export interface ProgramMilestone {
+  id: string;
+  programId: string;
+  organizationId: string;
+  title: string;
+  description: string;
+  targetDate: string;
+  ownerUid?: string;
+  ownerName: string;
+  criteria: string;
+  taskIds: string[];
+  weight: number;
+  status: MilestoneStatus;
+  completedAt?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type KpiCategory = 'output' | 'outcome' | 'impact';
+export type KpiType = 'quantitative' | 'qualitative';
+
+export interface ProgramKpi {
+  id: string;
+  programId: string;
+  organizationId: string;
+  name: string;
+  category: KpiCategory;
+  kpiType: KpiType;
+  baseline?: number;
+  target?: number;
+  actual?: number;
+  unit?: string;
+  qualitativeTarget?: string;
+  qualitativeActual?: string;
+  measurementMethod: string;
+  evidence: string;
+  ownerUid?: string;
+  ownerName: string;
+  reportingDate: string;
+  updatedByUid: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProgramStatusHistoryEntry {
+  id: string;
+  programId: string;
+  organizationId: string;
+  fromStatus: string;
+  toStatus: string;
+  reason?: string;
+  actorUid: string;
+  actorName: string;
+  createdAt: string;
+}
+
+export type BudgetItemStatus = 'planned' | 'approved' | 'spent';
+
+export interface ProgramBudgetItem {
+  id: string;
+  programId: string;
+  organizationId: string;
+  title: string;
+  category: string;
+  plannedAmount: number;
+  realizedAmount: number;
+  status: BudgetItemStatus;
+  note: string;
+  updatedByUid: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type EvaluationStatus = 'draft' | 'submitted' | 'finalized';
+
+export interface ProgramEvaluation {
+  programId: string;
+  organizationId: string;
+  objectiveAchievement: string;
+  outputAchievement: string;
+  outcomeAssessment: string;
+  budgetPlanned: number;
+  budgetRealized: number;
+  timelinePerformance: string;
+  obstacles: string;
+  lessonsLearned: string;
+  recommendations: string;
+  status: EvaluationStatus;
+  reviewNote?: string;
+  submittedByUid?: string;
+  submittedByName?: string;
+  submittedAt?: string;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  updatedAt: string;
+}
+
+export interface ProgramWorkspaceBundle {
+  team: ProgramTeamMember[];
+  milestones: ProgramMilestone[];
+  kpis: ProgramKpi[];
+  statusHistory: ProgramStatusHistoryEntry[];
+  budgetItems: ProgramBudgetItem[];
+  evaluation: ProgramEvaluation | null;
 }
 
 export interface EventDivision {
@@ -244,6 +404,11 @@ export interface CampusEvent {
   committeeMembers: EventMember[];
 }
 
+export interface TaskAttachment {
+  label: string;
+  url: string;
+}
+
 export interface TaskItem {
   id: string;
   organizationId: string;
@@ -255,6 +420,7 @@ export interface TaskItem {
   assigneeUid?: string;
   priority: TaskPriority;
   status: TaskStatus;
+  startDate?: string;
   dueDate: string;
   contextType: TaskContextType;
   contextName: string;
@@ -262,6 +428,14 @@ export interface TaskItem {
   divisionId?: string;
   programId?: string;
   eventId?: string;
+  milestoneId?: string;
+  attachments?: TaskAttachment[];
+  submissionEvidence?: string;
+  submittedAt?: string;
+  reviewerUid?: string;
+  reviewerName?: string;
+  reviewFeedback?: string;
+  reviewedAt?: string;
   createdBy: string;
   isAssignedToCurrentUser: boolean;
 }
@@ -316,7 +490,31 @@ export interface OrganizationMember {
   divisionName: string;
   activeEventRole?: string;
   joinedAt: string;
-  status: 'Active' | 'Invited';
+  status: 'Active' | 'Inactive' | 'Invited';
+}
+
+export type RoleHistoryScope =
+  | 'organization'
+  | 'division'
+  | 'program'
+  | 'event'
+  | 'membership_status'
+  | 'ownership';
+
+export interface RoleHistoryEntry {
+  id: string;
+  organizationId: string;
+  targetUid: string;
+  targetName: string;
+  scope: RoleHistoryScope;
+  scopeId?: string;
+  scopeName?: string;
+  previousRole: string;
+  newRole: string;
+  note?: string;
+  actorUid: string;
+  actorName: string;
+  createdAt: string;
 }
 
 export interface OrganizationBundle {
@@ -328,6 +526,7 @@ export interface OrganizationBundle {
   documents: DocumentItem[];
   announcements: AnnouncementItem[];
   members: OrganizationMember[];
+  roleHistory?: RoleHistoryEntry[];
 }
 
 // ==================== AI Meeting Intelligence Types ====================

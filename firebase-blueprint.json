@@ -126,7 +126,7 @@
         "divisionName": { "type": "string", "maxLength": 80 },
         "activeEventRole": { "type": "string", "maxLength": 80 },
         "inviteCode": { "type": "string", "maxLength": 32 },
-        "status": { "type": "string", "enum": ["Active", "Invited"] },
+        "status": { "type": "string", "enum": ["Active", "Inactive", "Invited"] },
         "joinedAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -233,26 +233,196 @@
     },
     "Program": {
       "title": "Program",
-      "description": "Organization work program linking events and tasks.",
+      "description": "Organization work program with planning, approval lifecycle, timeline, budget, and dual-read legacy KPI fields.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "description": { "type": "string", "maxLength": 600 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "background": { "type": "string", "maxLength": 1600 },
         "period": { "type": "string", "maxLength": 60 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
         "picUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
         "picName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "divisionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "objectives": { "type": "string", "maxLength": 1200 },
+        "targetBeneficiaries": { "type": "string", "maxLength": 600 },
+        "expectedOutput": { "type": "string", "maxLength": 800 },
+        "expectedOutcome": { "type": "string", "maxLength": 800 },
+        "successIndicators": { "type": "string", "maxLength": 800 },
+        "baselineSummary": { "type": "string", "maxLength": 600 },
+        "targetSummary": { "type": "string", "maxLength": 600 },
+        "measurementMethods": { "type": "string", "maxLength": 800 },
+        "estimatedBudget": { "type": "number" },
+        "realizedBudget": { "type": "number" },
+        "risksAndMitigation": { "type": "string", "maxLength": 1200 },
+        "rejectionReason": { "type": "string", "maxLength": 800 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "approvedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "approvedAt": { "type": "string", "format": "date-time" },
         "kpiTarget": { "type": "number" },
         "kpiCurrent": { "type": "number" },
         "archivedAt": { "type": "string", "format": "date-time" },
-        "status": { "type": "string", "enum": ["planning", "active", "completed"] },
+        "status": {
+          "type": "string",
+          "enum": [
+            "planning",
+            "active",
+            "completed",
+            "draft",
+            "submitted",
+            "approved",
+            "rejected",
+            "planned",
+            "in_progress",
+            "at_risk",
+            "on_hold",
+            "evaluated",
+            "archived"
+          ]
+        },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "organizationId", "name", "description", "period", "picName", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ProgramTeamMember": {
+      "title": "ProgramTeamMember",
+      "description": "Supporting team member inside a program (never modifies primary org division).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "programId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "responsibility": { "type": "string", "maxLength": 400 },
+        "assignedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "programId", "organizationId", "fullName", "initials", "role", "responsibility", "assignedByUid", "joinedAt", "updatedAt"]
+    },
+    "ProgramMilestone": {
+      "title": "ProgramMilestone",
+      "description": "Weighted execution milestone linked to program tasks.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "programId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 800 },
+        "targetDate": { "type": "string", "maxLength": 20 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "criteria": { "type": "string", "maxLength": 600 },
+        "taskIds": { "type": "array", "maxItems": 50, "items": { "type": "string", "maxLength": 128 } },
+        "weight": { "type": "number" },
+        "status": { "type": "string", "enum": ["not_started", "in_progress", "completed", "at_risk"] },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "programId", "organizationId", "title", "description", "targetDate", "ownerName", "criteria", "taskIds", "weight", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ProgramKpi": {
+      "title": "ProgramKpi",
+      "description": "Output, outcome, and impact KPI indicator kept strictly separate from operational task progress.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "programId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["output", "outcome", "impact"] },
+        "kpiType": { "type": "string", "enum": ["quantitative", "qualitative"] },
+        "baseline": { "type": "number" },
+        "target": { "type": "number" },
+        "actual": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 40 },
+        "qualitativeTarget": { "type": "string", "maxLength": 600 },
+        "qualitativeActual": { "type": "string", "maxLength": 600 },
+        "measurementMethod": { "type": "string", "maxLength": 600 },
+        "evidence": { "type": "string", "maxLength": 800 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "reportingDate": { "type": "string", "maxLength": 20 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "programId", "organizationId", "name", "category", "kpiType", "measurementMethod", "evidence", "ownerName", "reportingDate", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "ProgramStatusHistoryEntry": {
+      "title": "ProgramStatusHistoryEntry",
+      "description": "Append-only lifecycle status transition record for a program.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "programId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromStatus": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "toStatus": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "reason": { "type": "string", "maxLength": 800 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "programId", "organizationId", "fromStatus", "toStatus", "actorUid", "actorName", "createdAt"]
+    },
+    "ProgramBudgetItem": {
+      "title": "ProgramBudgetItem",
+      "description": "Planned vs realized budget line item for a program.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "programId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "plannedAmount": { "type": "number" },
+        "realizedAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["planned", "approved", "spent"] },
+        "note": { "type": "string", "maxLength": 600 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "programId", "organizationId", "title", "category", "plannedAmount", "realizedAmount", "status", "note", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "ProgramEvaluation": {
+      "title": "ProgramEvaluation",
+      "description": "Post-execution program evaluation submitted by Program Chair and finalized by Organization Owner.",
+      "type": "object",
+      "properties": {
+        "programId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "objectiveAchievement": { "type": "string", "maxLength": 1200 },
+        "outputAchievement": { "type": "string", "maxLength": 1200 },
+        "outcomeAssessment": { "type": "string", "maxLength": 1200 },
+        "budgetPlanned": { "type": "number" },
+        "budgetRealized": { "type": "number" },
+        "timelinePerformance": { "type": "string", "maxLength": 1000 },
+        "obstacles": { "type": "string", "maxLength": 1200 },
+        "lessonsLearned": { "type": "string", "maxLength": 1200 },
+        "recommendations": { "type": "string", "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["draft", "submitted", "finalized"] },
+        "reviewNote": { "type": "string", "maxLength": 1000 },
+        "submittedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "submittedByName": { "type": "string", "maxLength": 120 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "reviewedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "reviewedByName": { "type": "string", "maxLength": 120 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["programId", "organizationId", "objectiveAchievement", "outputAchievement", "outcomeAssessment", "budgetPlanned", "budgetRealized", "timelinePerformance", "obstacles", "lessonsLearned", "recommendations", "status", "updatedAt"]
     },
     "CampusEvent": {
       "title": "CampusEvent",
@@ -299,7 +469,7 @@
     },
     "TaskItem": {
       "title": "TaskItem",
-      "description": "Operational task with single primary PIC.",
+      "description": "Operational task with single primary PIC, evidence submission, and review lifecycle.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -310,7 +480,8 @@
         "picName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "picInitials": { "type": "string", "minLength": 1, "maxLength": 4 },
         "priority": { "type": "string", "enum": ["low", "medium", "high"] },
-        "status": { "type": "string", "enum": ["todo", "in_progress", "in_review", "done"] },
+        "status": { "type": "string", "enum": ["todo", "in_progress", "in_review", "revision_required", "done"] },
+        "startDate": { "type": "string", "maxLength": 20 },
         "dueDate": { "type": "string", "minLength": 8, "maxLength": 20 },
         "contextType": { "type": "string", "enum": ["organization", "program", "event"] },
         "contextName": { "type": "string", "minLength": 1, "maxLength": 140 },
@@ -318,7 +489,15 @@
         "divisionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
         "programId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
         "eventId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "milestoneId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
         "assigneeUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "attachments": { "type": "array", "maxItems": 10 },
+        "submissionEvidence": { "type": "string", "maxLength": 1000 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "reviewerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "reviewerName": { "type": "string", "maxLength": 120 },
+        "reviewFeedback": { "type": "string", "maxLength": 1000 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -341,7 +520,7 @@
         "divisionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
         "programId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
         "eventId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
-        "visibility": { "type": "string", "enum": ["All Members", "Coordinators & Core", "Committee Only"] },
+        "visibility": { "type": "string", "enum": ["All Members", "Coordinators & Core", "Division", "Committee Only", "Private"] },
         "fileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "originalName": { "type": "string", "minLength": 1, "maxLength": 240 },
         "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
@@ -462,6 +641,27 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "orgId", "readIds", "updatedAt"]
+    },
+    "RoleHistoryEntry": {
+      "title": "RoleHistoryEntry",
+      "description": "Append-only audit record tracking organizational, division, membership status, and ownership changes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "scope": { "type": "string", "enum": ["organization", "division", "program", "event", "membership_status", "ownership"] },
+        "scopeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "scopeName": { "type": "string", "maxLength": 120 },
+        "previousRole": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "newRole": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "note": { "type": "string", "maxLength": 240 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "targetUid", "targetName", "scope", "previousRole", "newRole", "actorUid", "actorName", "createdAt"]
     }
   },
   "firestore": {
@@ -525,6 +725,30 @@
       "schema": { "$ref": "#/entities/Program" },
       "description": "Organization work programs."
     },
+    "/organizations/{orgId}/programs/{programId}/team/{memberUid}": {
+      "schema": { "$ref": "#/entities/ProgramTeamMember" },
+      "description": "Program supporting team roster (independent from primary org divisions)."
+    },
+    "/organizations/{orgId}/programs/{programId}/milestones/{milestoneId}": {
+      "schema": { "$ref": "#/entities/ProgramMilestone" },
+      "description": "Weighted execution milestones for a program."
+    },
+    "/organizations/{orgId}/programs/{programId}/kpis/{kpiId}": {
+      "schema": { "$ref": "#/entities/ProgramKpi" },
+      "description": "Output, outcome, and impact KPIs for a program."
+    },
+    "/organizations/{orgId}/programs/{programId}/statusHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/ProgramStatusHistoryEntry" },
+      "description": "Append-only status transition audit trail for a program."
+    },
+    "/organizations/{orgId}/programs/{programId}/budgetItems/{itemId}": {
+      "schema": { "$ref": "#/entities/ProgramBudgetItem" },
+      "description": "Budget line items tracking planned vs realized amounts."
+    },
+    "/organizations/{orgId}/programs/{programId}/evaluation/{evalId}": {
+      "schema": { "$ref": "#/entities/ProgramEvaluation" },
+      "description": "Post-execution program evaluation document."
+    },
     "/organizations/{orgId}/events/{eventId}": {
       "schema": { "$ref": "#/entities/CampusEvent" },
       "description": "Organization events (standalone or linked to a program)."
@@ -552,6 +776,10 @@
     "/organizations/{orgId}/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/OrgNotification" },
       "description": "Real-time organization activity notifications visible to verified organization members."
+    },
+    "/organizations/{orgId}/roleHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/RoleHistoryEntry" },
+      "description": "Append-only role and membership assignment history readable by core officers, owner, admin, or the target member."
     }
   }
 }

@@ -124,7 +124,7 @@ export function AppShell({
       </div>
 
       {/* Mobile floating Liquid Glass bottom navigation (integrating attached component) */}
-      <div className="fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-3 pt-1 md:hidden pointer-events-none">
+      <div className="fixed inset-x-0 bottom-0 z-40 flex justify-center px-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 md:hidden pointer-events-none">
         <LiquidGlassTabBar
           items={mobileTabItems}
           value={mobileTabValue}

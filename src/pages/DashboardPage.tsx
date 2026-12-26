@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   ArrowUpRight,
   AudioLines,
@@ -12,6 +13,7 @@ import {
   Layers,
   Megaphone,
   Search,
+  ShieldCheck,
   Sparkles,
   Upload,
   Users,
@@ -28,7 +30,7 @@ import {
 } from '../components/ui/Badge';
 import { SearchInput } from '../components/ui/Input';
 import { EmptyState } from '../components/ui/EmptyState';
-import { TaskDetailModal } from '../components/TaskDetailModal';
+import { TaskDetailModal, type TaskUpdatePayload } from '../components/TaskDetailModal';
 import { formatDayMonth } from '../data/mockData';
 import { useLanguage } from '../context/LanguageContext';
 import { useFirebase } from '../context/FirebaseContext';
@@ -40,7 +42,14 @@ import {
   matchesTaskProgram,
 } from '../lib/dateAndRelations';
 import {
+  computeMemberWorkload,
+  isActiveProgramStatus,
+  isProgramChairActor,
+  normalizeProgramStatus,
+} from '../lib/programLogic';
+import {
   isManagerRole,
+  isOrgOwnerRole,
   type AnnouncementItem,
   type CampusEvent,
   type Division,
@@ -73,10 +82,8 @@ export interface DashboardPageProps {
   onNavigate: (route: NavRoute) => void;
   onOpenEvent: (eventId: string) => void;
   onOpenDivision: (divisionId: string) => void;
-  onUpdateTask: (
-    taskId: string,
-    updates: { status?: TaskStatus; priority?: TaskPriority; description?: string; dueDate?: string },
-  ) => Promise<void>;
+  onOpenProgram?: (programId: string) => void;
+  onUpdateTask: (taskId: string, updates: TaskUpdatePayload) => Promise<void>;
   onDeleteTask: (taskId: string) => Promise<void>;
 }
 
@@ -189,6 +196,7 @@ export function DashboardPage({
   onNavigate,
   onOpenEvent,
   onOpenDivision,
+  onOpenProgram,
   onUpdateTask,
   onDeleteTask,
 }: DashboardPageProps) {
@@ -239,7 +247,7 @@ export function DashboardPage({
 
   const openTasks = tasks.filter((t) => t.status !== 'done').length;
   const completedTasks = tasks.filter((t) => t.status === 'done').length;
-  const activePrograms = programs.filter((p) => p.status === 'active').length;
+  const activePrograms = programs.filter((p) => isActiveProgramStatus(p.status)).length;
   const myOpenTasks = tasks.filter((t) => t.isAssignedToCurrentUser && t.status !== 'done').length;
   const myCompletedTasks = tasks.filter((t) => t.isAssignedToCurrentUser && t.status === 'done').length;
 
@@ -509,7 +517,7 @@ export function DashboardPage({
     <Card
       variant="default"
       padding="md"
-      className="rounded-[24px] space-y-4 !bg-none bg-gradient-to-br from-[#c3d2f8]/95 via-[#cec8f7]/92 to-[#bcd6f6]/92 border-[#94a8e4]/80 shadow-[0_20px_48px_-22px_rgba(68,82,166,0.34),inset_0_1px_0_rgba(255,255,255,0.68)] dark:from-[#1b2242]/92 dark:via-[#221d42]/92 dark:to-[#182644]/92 dark:border-[#9b7bff]/35 dark:shadow-[0_20px_48px_-22px_rgba(3,7,18,0.78)]"
+      className="rounded-[20px] sm:rounded-[24px] space-y-3.5 sm:space-y-4 !bg-none bg-gradient-to-br from-[#c3d2f8]/95 via-[#cec8f7]/92 to-[#bcd6f6]/92 border-[#94a8e4]/80 shadow-[0_20px_48px_-22px_rgba(68,82,166,0.34),inset_0_1px_0_rgba(255,255,255,0.68)] dark:from-[#1b2242]/92 dark:via-[#221d42]/92 dark:to-[#182644]/92 dark:border-[#9b7bff]/35 dark:shadow-[0_20px_48px_-22px_rgba(3,7,18,0.78)]"
     >
       <div className="flex flex-col gap-2">
         <div className="flex items-start justify-between gap-2">
@@ -775,7 +783,7 @@ export function DashboardPage({
   );
 
   const myDivisionTasksCard = (
-    <Card variant="default" padding="md" className="rounded-[24px] space-y-3.5">
+    <Card variant="default" padding="md" className="rounded-[20px] sm:rounded-[24px] space-y-3 sm:space-y-3.5">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border border-[#f5d15f]/65 dark:border-[#ffe44d]/60 bg-gradient-to-br from-[#fff7c2] to-[#e4ecff] dark:from-[#ffe44d]/28 dark:to-[#45b8ff]/16 text-[#a66000] dark:text-[#fff275] dark:drop-shadow-[0_0_10px_rgba(255,228,77,0.58)]">
@@ -915,15 +923,15 @@ export function DashboardPage({
   );
 
   return (
-    <div className="mx-auto w-full max-w-[1360px] space-y-5 px-4 py-5 pb-28 md:px-6 md:py-7 md:pb-12">
+    <div className="mx-auto w-full max-w-[1360px] space-y-4 sm:space-y-5 px-3.5 sm:px-4 py-4 pb-28 sm:py-5 md:px-6 md:py-7 md:pb-12 overflow-x-clip">
 
       {/* Main 2-column Liquid Glass Bento Grid mirroring the reference layout */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12 lg:items-start">
         {/* ================= LEFT COLUMN (Hero Virtual Card + Mini Dock + Inbox + Shortcuts) ================= */}
-        <div className="flex flex-col gap-5 lg:col-span-5">
+        <div className="flex min-w-0 flex-col gap-4 sm:gap-5 lg:col-span-5">
           {/* 1. Featured Organization Hero Card (mirrors iridescent virtual card with action pill) */}
-          <Card variant="hero" padding="none" className="relative bg-[#131b30] rounded-[24px]">
-            <div className="relative flex min-h-[228px] sm:min-h-[248px] flex-col justify-between overflow-hidden p-5 sm:p-6">
+          <Card variant="hero" padding="none" className="relative bg-[#131b30] rounded-[20px] sm:rounded-[24px]">
+            <div className="relative flex min-h-[196px] sm:min-h-[248px] flex-col justify-between overflow-hidden p-4 sm:p-6">
               <PrismOrbitRings />
               {/* Subtle cosmic-navy contrast scrim so silk orbital rings glow cleanly */}
               <div
@@ -932,9 +940,9 @@ export function DashboardPage({
               />
 
               {/* Top row: Org emblem chip + type & period */}
-              <div className="relative z-10 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="flex h-9 w-11 shrink-0 items-center justify-center rounded-[10px] border border-white/40 bg-white/18 backdrop-blur-md font-mono text-xs font-bold tracking-wider text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]">
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+                <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                  <div className="flex h-8 w-10 sm:h-9 sm:w-11 shrink-0 items-center justify-center rounded-[10px] border border-white/40 bg-white/18 backdrop-blur-md font-mono text-[11px] sm:text-xs font-bold tracking-wider text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]">
                     {organization.shortName.slice(0, 3).toUpperCase()}
                   </div>
                   <p className="truncate font-mono text-[11px] sm:text-xs text-[#dce5ff]">
@@ -947,18 +955,18 @@ export function DashboardPage({
               </div>
 
               {/* Center: Organization headline & description */}
-              <div className="relative z-10 my-4 space-y-1.5">
-                <h1 className="font-display text-3xl sm:text-4xl font-bold leading-[1.06] tracking-tight text-[#fbfcff] [text-shadow:0_2px_20px_rgba(12,16,40,0.48)]">
+              <div className="relative z-10 my-3 sm:my-4 space-y-1 sm:space-y-1.5">
+                <h1 className="font-display text-2xl sm:text-4xl font-bold leading-[1.08] tracking-tight text-[#fbfcff] [text-shadow:0_2px_20px_rgba(12,16,40,0.48)]">
                   {organization.name}
                 </h1>
-                <p className="line-clamp-2 text-[13px] sm:text-sm leading-relaxed text-[#e6ecff]/92">
+                <p className="line-clamp-2 text-[12.5px] sm:text-sm leading-relaxed text-[#e6ecff]/92">
                   {organization.description}
                 </p>
               </div>
 
               {/* Bottom row: org stats + primary floating pill action ("Upload to Drive") */}
-              <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-1">
-                <div className="flex flex-col">
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 pt-1">
+                <div className="flex flex-col min-w-0">
                   <span className="font-mono text-[11px] text-[#dce5ff]/85 tabular-nums">
                     {fmt(dict.dashboard.memberCount, { count: organization.memberCount })} · {organization.divisionCount} {dict.dashboard.divisionsCount.toLowerCase()}
                   </span>
@@ -966,7 +974,7 @@ export function DashboardPage({
                     <button
                       type="button"
                       onClick={() => onOpenEvent(nextEvent.id)}
-                      className="mt-0.5 text-left text-xs font-medium text-white/95 hover:underline cursor-pointer truncate max-w-[200px]"
+                      className="mt-0.5 text-left text-xs font-medium text-white/95 hover:underline cursor-pointer truncate max-w-full"
                     >
                       {isId ? 'Berikutnya' : 'Next'}: {nextEvent.name} ({nextEventDate.month} {nextEventDate.day})
                     </button>
@@ -975,7 +983,7 @@ export function DashboardPage({
                 <Button
                   variant="accent"
                   size="sm"
-                  className="rounded-full px-4"
+                  className="rounded-full px-3.5 sm:px-4 shrink-0"
                   onClick={() => onNavigate(isMemberView ? 'my-tasks' : 'documents')}
                 >
                   {isMemberView ? dict.nav.myTasks : isId ? 'Unggah ke Drive' : 'Upload to Drive'}
@@ -1021,7 +1029,7 @@ export function DashboardPage({
           ) : null}
 
           {/* 3. Announcements Inbox Card (mirrors "Dispute inbox" card on lower-left) */}
-          <Card variant="pink" padding="md" className="space-y-3.5 rounded-[22px]">
+          <Card variant="pink" padding="md" className="space-y-3 sm:space-y-3.5 rounded-[18px] sm:rounded-[22px]">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Megaphone className="h-4.5 w-4.5 shrink-0 text-[var(--brand-primary)]" aria-hidden="true" />
@@ -1144,14 +1152,14 @@ export function DashboardPage({
         </div>
 
         {/* ================= RIGHT COLUMN (3 KPIs + 2 Charts + Action Bar + Task Board Table) ================= */}
-        <div className="flex flex-col gap-5 lg:col-span-7">
+        <div className="flex min-w-0 flex-col gap-4 sm:gap-5 lg:col-span-7">
           {/* 1. Three Compact Top KPI Cards — tailored to Member vs Manager role */}
           <section
             aria-label={dict.dashboard.workspaceOverview}
-            className="grid grid-cols-2 gap-3.5 sm:grid-cols-3"
+            className="grid grid-cols-2 gap-2.5 sm:gap-3.5 sm:grid-cols-3"
           >
             {/* Card 1: My Tasks (Member) / Open Tasks (Manager) */}
-            <Card variant="blue" padding="none" className="col-span-1 flex min-w-0 flex-col justify-between gap-2 p-4 sm:p-5 rounded-[20px]">
+            <Card variant="blue" padding="none" className="col-span-1 flex min-w-0 flex-col justify-between gap-1.5 sm:gap-2 p-3.5 sm:p-5 rounded-[18px] sm:rounded-[20px]">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="font-display text-xs font-semibold text-[var(--text-secondary)] truncate">
                   {isMemberView ? (isId ? 'Tugas Aktif Saya' : 'My Open Tasks') : dict.dashboard.openTasks}
@@ -1159,7 +1167,7 @@ export function DashboardPage({
                 <CheckSquare className="h-4 w-4 shrink-0 text-[#5271dc] dark:text-[#93c5fd]" aria-hidden="true" />
               </div>
               <div className="space-y-1">
-                <div className="font-display text-3xl sm:text-[34px] font-bold leading-none tracking-[-0.03em] tabular-nums text-[var(--text-primary)]">
+                <div className="font-display text-2xl sm:text-[34px] font-bold leading-none tracking-[-0.03em] tabular-nums text-[var(--text-primary)]">
                   {isMemberView ? myOpenTasks : openTasks}
                 </div>
                 <p className="inline-flex items-center rounded-full bg-[#e0f5f7]/80 dark:bg-[#195360]/45 px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#156975] dark:text-[#86eff5]">
@@ -1169,7 +1177,7 @@ export function DashboardPage({
             </Card>
 
             {/* Card 2: My Divisions (Member) / Programs (Manager) */}
-            <Card variant="violet" padding="none" className="col-span-1 flex min-w-0 flex-col justify-between gap-2 p-4 sm:p-5 rounded-[20px]">
+            <Card variant="violet" padding="none" className="col-span-1 flex min-w-0 flex-col justify-between gap-1.5 sm:gap-2 p-3.5 sm:p-5 rounded-[18px] sm:rounded-[20px]">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="font-display text-xs font-semibold text-[var(--text-secondary)] truncate">
                   {isMemberView ? dict.dashboard.myDivisions : dict.nav.programs}
@@ -1181,7 +1189,7 @@ export function DashboardPage({
                 )}
               </div>
               <div className="space-y-1">
-                <div className="font-display text-3xl sm:text-[34px] font-bold leading-none tracking-[-0.03em] tabular-nums text-[var(--text-primary)]">
+                <div className="font-display text-2xl sm:text-[34px] font-bold leading-none tracking-[-0.03em] tabular-nums text-[var(--text-primary)]">
                   {isMemberView ? myDivisions.length : programs.length}
                 </div>
                 <p className="inline-flex items-center rounded-full bg-[#f5e1f0]/80 dark:bg-[#5c2a53]/45 px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#7a2a6b] dark:text-[#f5c2e7]">
@@ -1195,7 +1203,7 @@ export function DashboardPage({
             </Card>
 
             {/* Card 3: Events & Programs Joined (Member) / Members (Manager) */}
-            <Card variant="default" padding="none" className="col-span-2 sm:col-span-1 flex min-w-0 flex-col justify-between gap-2 p-4 sm:p-5 rounded-[20px]">
+            <Card variant="default" padding="none" className="col-span-2 sm:col-span-1 flex min-w-0 flex-col justify-between gap-1.5 sm:gap-2 p-3.5 sm:p-5 rounded-[18px] sm:rounded-[20px]">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="font-display text-xs font-semibold text-[var(--text-secondary)] truncate">
                   {isMemberView ? (isId ? 'Kepanitiaan & Program' : 'Committees & Programs') : dict.nav.members}
@@ -1233,9 +1241,244 @@ export function DashboardPage({
             </Card>
           </section>
 
-          {/* 2. Frosted Glass Division Workload Chart (managers/leaders only) */}
+          {/* 2. Role-Based Program & Task Insights (Phase 3) */}
+          {(() => {
+            const nonArchivedPrograms = programs.filter(
+              (p) => normalizeProgramStatus(p.status) !== 'archived',
+            );
+            const submittedPrograms = nonArchivedPrograms.filter(
+              (p) => normalizeProgramStatus(p.status) === 'submitted',
+            );
+            const atRiskPrograms = nonArchivedPrograms.filter(
+              (p) => normalizeProgramStatus(p.status) === 'at_risk',
+            );
+            const evaluatedCount = nonArchivedPrograms.filter((p) =>
+              ['completed', 'evaluated'].includes(normalizeProgramStatus(p.status)),
+            ).length;
+            const chairedPrograms = nonArchivedPrograms.filter((p) =>
+              isProgramChairActor({
+                uid: currentUid,
+                organizationRole: organization.currentUserRole,
+                programPicUid: p.picUid,
+                programCreatedBy: p.createdBy,
+              }),
+            );
+            const coordinatedDivisions = divisions.filter(
+              (d) => d.currentUserDivisionRole === 'Division Coordinator',
+            );
+            const isOwnerDash = isOrgOwnerRole(organization.currentUserRole) && !isMemberView;
+
+            if (isOwnerDash) {
+              return (
+                <Card variant="default" padding="sm" className="rounded-[18px] sm:rounded-[22px] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--brand-primary)]" aria-hidden="true" />
+                      <h2 className="font-display text-[15px] font-bold tracking-[-0.015em] text-[var(--text-primary)] truncate">
+                        {isId ? 'Ringkasan Program Pemilik' : 'Owner Program Overview'}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('programs')}
+                      className="font-mono text-[11px] font-medium text-[var(--brand-primary)] hover:underline cursor-pointer"
+                    >
+                      {dict.common.viewAll}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:gap-2.5 sm:grid-cols-4">
+                    <div className="rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 p-3">
+                      <div className="font-mono text-[10px] uppercase text-[var(--text-muted)]">
+                        {isId ? 'Total Aktif' : 'Total Programs'}
+                      </div>
+                      <div className="font-display text-xl font-bold tabular-nums text-[var(--text-primary)]">
+                        {nonArchivedPrograms.length}
+                      </div>
+                    </div>
+                    <div className="rounded-[12px] border border-[#e5b84b]/55 bg-[#fff9e6]/80 dark:bg-[#3a3016]/55 p-3">
+                      <div className="font-mono text-[10px] uppercase text-[#7a5005] dark:text-[#ffe28a]">
+                        {isId ? 'Menunggu Persetujuan' : 'Pending Approval'}
+                      </div>
+                      <div className="font-display text-xl font-bold tabular-nums text-[#8a5204] dark:text-[#ffe28a]">
+                        {submittedPrograms.length}
+                      </div>
+                    </div>
+                    <div className="rounded-[12px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)]/80 p-3">
+                      <div className="font-mono text-[10px] uppercase text-[var(--status-high-text)]">
+                        {isId ? 'Berisiko' : 'At Risk'}
+                      </div>
+                      <div className="font-display text-xl font-bold tabular-nums text-[var(--status-high-text)]">
+                        {atRiskPrograms.length}
+                      </div>
+                    </div>
+                    <div className="rounded-[12px] border border-[var(--border-subtle)] bg-[#effaf6]/80 dark:bg-[#19332d]/55 p-3">
+                      <div className="font-mono text-[10px] uppercase text-[#1f6a5c] dark:text-[#8fe0d0]">
+                        {isId ? 'Selesai / Dievaluasi' : 'Completed / Eval'}
+                      </div>
+                      <div className="font-display text-xl font-bold tabular-nums text-[#16584b] dark:text-[#8fe0d0]">
+                        {evaluatedCount}
+                      </div>
+                    </div>
+                  </div>
+                  {(submittedPrograms.length > 0 || atRiskPrograms.length > 0) ? (
+                    <div className="flex flex-wrap gap-2">
+                      {[...submittedPrograms, ...atRiskPrograms].slice(0, 3).map((prg) => (
+                        <button
+                          key={prg.id}
+                          type="button"
+                          onClick={() => (onOpenProgram ? onOpenProgram(prg.id) : onNavigate('programs'))}
+                          className="inline-flex items-center gap-1.5 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer"
+                        >
+                          <AlertTriangle className="h-3 w-3 text-[#d98218] dark:text-[#ffe28a]" />
+                          <span className="truncate max-w-[160px]">{prg.name}</span>
+                          <ProgramStatusBadge status={prg.status} />
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </Card>
+              );
+            }
+
+            if (coordinatedDivisions.length > 0 && !isMemberView) {
+              const coordDivIds = new Set(coordinatedDivisions.map((d) => d.id));
+              const divPrograms = nonArchivedPrograms.filter(
+                (p) => p.divisionId && coordDivIds.has(p.divisionId),
+              );
+              const divTasks = tasks.filter((t) => t.divisionId && coordDivIds.has(t.divisionId));
+              const memberRefs = members.map((m) => ({
+                uid: m.id,
+                fullName: m.fullName,
+                initials: m.initials,
+              }));
+              const workload = computeMemberWorkload(memberRefs, divTasks, todayIso)
+                .filter((row) => row.totalTasks > 0)
+                .slice(0, 3);
+              return (
+                <Card variant="default" padding="sm" className="rounded-[18px] sm:rounded-[22px] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Layers className="h-4 w-4 text-[var(--brand-primary)]" />
+                      <h2 className="font-display text-[15px] font-bold text-[var(--text-primary)]">
+                        {isId ? 'Ringkasan Kepala Divisi' : 'Division Head Insights'}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('programs')}
+                      className="font-mono text-[11px] text-[var(--brand-primary)] hover:underline cursor-pointer"
+                    >
+                      {dict.nav.programs} ({divPrograms.length})
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {workload.length > 0 ? workload.map((row) => (
+                      <div key={row.uid} className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 p-2.5 text-xs">
+                        <div className="truncate font-semibold text-[var(--text-primary)]">{row.fullName}</div>
+                        <div className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                          {row.doneTasks}/{row.totalTasks} {isId ? 'selesai' : 'done'}
+                          {row.overdueTasks > 0 ? ` · ${row.overdueTasks} ${isId ? 'terlambat' : 'overdue'}` : ''}
+                        </div>
+                      </div>
+                    )) : (
+                      <p className="text-xs text-[var(--text-muted)] sm:col-span-3">
+                        {isId ? 'Belum ada tugas divisi yang aktif.' : 'No active division tasks yet.'}
+                      </p>
+                    )}
+                  </div>
+                </Card>
+              );
+            }
+
+            if (chairedPrograms.length > 0) {
+              return (
+                <Card variant="default" padding="sm" className="rounded-[18px] sm:rounded-[22px] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <FolderKanban className="h-4 w-4 text-[var(--brand-primary)]" />
+                      <h2 className="font-display text-[15px] font-bold text-[var(--text-primary)]">
+                        {isId ? 'Program yang Saya Pimpin' : 'Programs I Chair'}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('programs')}
+                      className="font-mono text-[11px] text-[var(--brand-primary)] hover:underline cursor-pointer"
+                    >
+                      {dict.common.viewAll}
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    {chairedPrograms.slice(0, 3).map((prg) => {
+                      const pct = prg.totalTasks > 0 ? Math.round((prg.completedTasks / prg.totalTasks) * 100) : 0;
+                      return (
+                        <button
+                          key={prg.id}
+                          type="button"
+                          onClick={() => (onOpenProgram ? onOpenProgram(prg.id) : onNavigate('programs'))}
+                          className="flex w-full items-center justify-between gap-3 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 px-3 py-2 text-left hover:border-[var(--border-strong)] cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-bold text-[var(--text-primary)]">{prg.name}</div>
+                            <div className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+                              {prg.completedTasks}/{prg.totalTasks} {isId ? 'tugas' : 'tasks'} ({pct}%)
+                            </div>
+                          </div>
+                          <ProgramStatusBadge status={prg.status} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Card>
+              );
+            }
+
+            const myTasksAll = tasks.filter((t) => t.isAssignedToCurrentUser);
+            const myRevision = myTasksAll.filter((t) => t.status === 'revision_required').length;
+            const myInReview = myTasksAll.filter((t) => t.status === 'in_review').length;
+            const myOverdue = myTasksAll.filter((t) => isTaskOverdue(t, todayIso)).length;
+            return (
+              <Card variant="default" padding="sm" className="rounded-[18px] sm:rounded-[22px] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CheckSquare className="h-4 w-4 text-[var(--brand-primary)]" />
+                    <h2 className="font-display text-[15px] font-bold text-[var(--text-primary)]">
+                      {isId ? 'Ringkasan Tugas Saya' : 'My Task Status'}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('my-tasks')}
+                    className="font-mono text-[11px] text-[var(--brand-primary)] hover:underline cursor-pointer"
+                  >
+                    {dict.nav.myTasks}
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 p-2.5">
+                    <div className="font-mono text-[10px] text-[var(--text-muted)]">{isId ? 'Aktif' : 'Open'}</div>
+                    <div className="font-display text-lg font-bold tabular-nums text-[var(--text-primary)]">{myOpenTasks}</div>
+                  </div>
+                  <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 p-2.5">
+                    <div className="font-mono text-[10px] text-[var(--text-muted)]">{isId ? 'Tinjauan' : 'In Review'}</div>
+                    <div className="font-display text-lg font-bold tabular-nums text-[var(--text-primary)]">{myInReview}</div>
+                  </div>
+                  <div className="rounded-[10px] border border-[#e5b84b]/55 bg-[#fff9e6]/70 dark:bg-[#3a3016]/50 p-2.5">
+                    <div className="font-mono text-[10px] text-[#7a5005] dark:text-[#ffe28a]">{isId ? 'Perlu Revisi' : 'Revision'}</div>
+                    <div className="font-display text-lg font-bold tabular-nums text-[#8a5204] dark:text-[#ffe28a]">{myRevision}</div>
+                  </div>
+                  <div className="rounded-[10px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)]/70 p-2.5">
+                    <div className="font-mono text-[10px] text-[var(--status-high-text)]">{isId ? 'Terlambat' : 'Overdue'}</div>
+                    <div className="font-display text-lg font-bold tabular-nums text-[var(--status-high-text)]">{myOverdue}</div>
+                  </div>
+                </div>
+              </Card>
+            );
+          })()}
+
+          {/* 3. Frosted Glass Division Workload Chart (managers/leaders only) */}
           {!isMemberView ? (
-            <Card variant="default" padding="md" className="rounded-[22px] space-y-2">
+            <Card variant="default" padding="sm" className="rounded-[18px] sm:rounded-[22px] space-y-2">
               <h2 className="font-display text-[15px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
                 {dict.dashboard.divisionWorkload}
               </h2>
@@ -1299,8 +1542,8 @@ export function DashboardPage({
           </div>
 
           {/* 4. Bottom-Right Frosted Active Task Board Table */}
-          <Card variant="default" padding="none" className="rounded-[22px]">
-            <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] p-4 sm:p-5">
+          <Card variant="default" padding="none" className="rounded-[18px] sm:rounded-[22px]">
+            <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] p-3.5 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-1 rounded-full border border-white/75 dark:border-white/[0.12] bg-white/45 dark:bg-white/[0.05] p-1">
                   <button
@@ -1481,6 +1724,8 @@ export function DashboardPage({
                 ))),
         )}
         currentUid={currentUid}
+        currentUserName={currentMember?.fullName}
+        members={members}
         onUpdateTask={onUpdateTask}
         onDeleteTask={onDeleteTask}
         onClose={() => setSelectedTask(null)}

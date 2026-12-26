@@ -50,16 +50,16 @@ export function Topbar({
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 md:h-16 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-topbar)] px-3.5 md:px-6 backdrop-blur-md shadow-[0_6px_24px_-18px_rgba(64,78,120,0.18)]">
+    <header className="sticky top-0 z-30 flex h-14 md:h-16 shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-topbar)] px-3 sm:px-3.5 md:px-6 backdrop-blur-md shadow-[0_6px_24px_-18px_rgba(64,78,120,0.18)]">
       {/* Left: Mobile drawer trigger + contextual breadcrumbs */}
-      <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         <button
           type="button"
           onClick={onOpenMobileMenu}
           aria-label={dict.common.openMenu}
-          className="flex md:hidden h-10 w-10 shrink-0 items-center justify-center rounded-[12px] border border-white/80 dark:border-[#293550] bg-white/60 dark:bg-[#19243c] backdrop-blur-xl text-[var(--text-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-none hover:bg-white/80 dark:hover:bg-[#202d48] cursor-pointer transition-colors"
+          className="flex md:hidden h-9 w-9 shrink-0 items-center justify-center rounded-[11px] border border-white/80 dark:border-[#293550] bg-white/60 dark:bg-[#19243c] backdrop-blur-xl text-[var(--text-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-none hover:bg-white/80 dark:hover:bg-[#202d48] cursor-pointer transition-colors"
         >
-          <Menu className="h-5 w-5" />
+          <Menu className="h-[18px] w-[18px]" />
         </button>
 
         <nav aria-label={dict.common.breadcrumb} className="flex min-w-0 items-center gap-2 text-sm">
@@ -76,22 +76,22 @@ export function Topbar({
           />
           {subPageLabel ? (
             <>
-              <span className="truncate font-display text-sm font-medium text-[var(--text-muted)] whitespace-nowrap">
+              <span className="truncate font-display text-xs sm:text-sm font-medium text-[var(--text-muted)] whitespace-nowrap hidden sm:inline">
                 {routeLabels[activeRoute]}
               </span>
               <ChevronRight
-                className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]/75"
+                className="hidden sm:inline h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]/75"
                 aria-hidden="true"
               />
-              <span className="inline-flex min-w-0 items-center rounded-full border border-white/80 dark:border-[#293550] bg-white/55 dark:bg-[#131b30]/90 px-3 sm:px-3.5 py-1.5 backdrop-blur-md shadow-[0_6px_18px_-10px_rgba(82,113,220,0.28),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_0_20px_-10px_rgba(155,123,255,0.35)]">
-                <span className="truncate font-topbar text-[15px] sm:text-[18px] font-bold leading-none tracking-[-0.03em] bg-gradient-to-r from-[#172037] via-[#344691] to-[#5246bd] dark:from-[#f1f4ff] dark:via-[#d2c5ff] dark:to-[#9fe2ff] bg-clip-text text-transparent max-w-[132px] sm:max-w-[260px]">
+              <span className="inline-flex min-w-0 items-center rounded-full border border-white/80 dark:border-[#293550] bg-white/55 dark:bg-[#131b30]/90 px-2.5 sm:px-3.5 py-1.5 backdrop-blur-md shadow-[0_6px_18px_-10px_rgba(82,113,220,0.28),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_0_20px_-10px_rgba(155,123,255,0.35)]">
+                <span className="truncate font-topbar text-[14px] sm:text-[18px] font-bold leading-none tracking-[-0.03em] bg-gradient-to-r from-[#172037] via-[#344691] to-[#5246bd] dark:from-[#f1f4ff] dark:via-[#d2c5ff] dark:to-[#9fe2ff] bg-clip-text text-transparent max-w-[120px] sm:max-w-[260px]">
                   {subPageLabel}
                 </span>
               </span>
             </>
           ) : (
-            <span className="inline-flex min-w-0 items-center rounded-full border border-white/80 dark:border-[#293550] bg-white/55 dark:bg-[#131b30]/90 px-3 sm:px-4 py-1.5 backdrop-blur-md shadow-[0_6px_18px_-10px_rgba(82,113,220,0.28),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_0_20px_-10px_rgba(155,123,255,0.35)]">
-              <span className="truncate font-topbar text-[15px] sm:text-[19px] font-bold leading-none tracking-[-0.03em] bg-gradient-to-r from-[#172037] via-[#344691] to-[#5246bd] dark:from-[#f1f4ff] dark:via-[#d2c5ff] dark:to-[#9fe2ff] bg-clip-text text-transparent whitespace-nowrap max-w-[136px] sm:max-w-none">
+            <span className="inline-flex min-w-0 items-center rounded-full border border-white/80 dark:border-[#293550] bg-white/55 dark:bg-[#131b30]/90 px-2.5 sm:px-4 py-1.5 backdrop-blur-md shadow-[0_6px_18px_-10px_rgba(82,113,220,0.28),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[0_0_20px_-10px_rgba(155,123,255,0.35)]">
+              <span className="truncate font-topbar text-[14px] sm:text-[19px] font-bold leading-none tracking-[-0.03em] bg-gradient-to-r from-[#172037] via-[#344691] to-[#5246bd] dark:from-[#f1f4ff] dark:via-[#d2c5ff] dark:to-[#9fe2ff] bg-clip-text text-transparent whitespace-nowrap max-w-[124px] sm:max-w-none">
                 {routeLabels[activeRoute]}
               </span>
             </span>

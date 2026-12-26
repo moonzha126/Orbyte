@@ -2,10 +2,12 @@ import {
   Timestamp,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
   limit,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -35,6 +37,7 @@ import {
 } from '../lib/dateAndRelations';
 import {
   isCoreOfficerRole,
+  isOrgOwnerRole,
   type AccentTone,
   type AnnouncementItem,
   type CampusEvent,
@@ -50,12 +53,27 @@ import {
   type EventDivision,
   type EventRole,
   type EventStatus,
+  type BudgetItemStatus,
+  type EvaluationStatus,
+  type KpiCategory,
+  type KpiType,
+  type MilestoneStatus,
   type Organization,
   type OrganizationBundle,
   type OrganizationMember,
   type OrganizationRole,
   type Program,
+  type ProgramBudgetItem,
+  type ProgramEvaluation,
+  type ProgramKpi,
+  type ProgramMilestone,
   type ProgramStatus,
+  type ProgramStatusHistoryEntry,
+  type ProgramTeamMember,
+  type ProgramWorkspaceBundle,
+  type RoleHistoryEntry,
+  type RoleHistoryScope,
+  type TaskAttachment,
   type TaskContextType,
   type TaskItem,
   type TaskPriority,
@@ -871,6 +889,7 @@ export async function loadOrganizationBundle(
   currentRole: OrganizationRole,
 ): Promise<OrganizationBundle> {
   const orgPath = `organizations/${orgId}`;
+  const isOwner = isOrgOwnerRole(currentRole);
   const isCoreOfficer = isCoreOfficerRole(currentRole);
 
   try {
@@ -895,9 +914,27 @@ export async function loadOrganizationBundle(
       getDocs(query(collection(db, 'organizations', orgId, 'events'), limit(50))),
       getDocs(query(collection(db, 'organizations', orgId, 'tasks'), limit(100))),
       getDocs(query(collection(db, 'organizations', orgId, 'announcements'), limit(50))),
-      isCoreOfficer
+      isOwner
         ? Promise.all([
             getDocs(query(collection(db, 'organizations', orgId, 'documents'), limit(100))),
+          ])
+        : isCoreOfficer
+        ? Promise.all([
+            // Non-owner Core Officers CANNOT list 'Private' docs uploaded by others (matches firestore.rules)
+            getDocs(
+              query(
+                collection(db, 'organizations', orgId, 'documents'),
+                where('visibility', 'in', ['All Members', 'Coordinators & Core', 'Division', 'Committee Only']),
+                limit(100),
+              ),
+            ),
+            getDocs(
+              query(
+                collection(db, 'organizations', orgId, 'documents'),
+                where('uploadedByUid', '==', currentUid),
+                limit(100),
+              ),
+            ),
           ])
         : Promise.all([
             getDocs(
@@ -929,7 +966,7 @@ export async function loadOrganizationBundle(
         divisionName: String(m.divisionName ?? 'General Members'),
         activeEventRole: typeof m.activeEventRole === 'string' && m.activeEventRole ? m.activeEventRole : undefined,
         joinedAt: tsToIso(m.joinedAt),
-        status: m.status === 'Invited' ? 'Invited' : 'Active',
+        status: m.status === 'Inactive' ? 'Inactive' : m.status === 'Invited' ? 'Invited' : 'Active',
       };
     });
 
@@ -953,6 +990,7 @@ export async function loadOrganizationBundle(
           picInitials: String(t.picInitials ?? 'U'),
           priority: (t.priority as TaskPriority) ?? 'medium',
           status: (t.status as TaskStatus) ?? 'todo',
+          startDate: typeof t.startDate === 'string' && t.startDate ? t.startDate : undefined,
           dueDate: String(t.dueDate ?? getLocalDateIso()),
           contextType: (t.contextType as TaskContextType) ?? 'organization',
           contextName: String(t.contextName ?? ''),
@@ -960,6 +998,19 @@ export async function loadOrganizationBundle(
           divisionId: typeof t.divisionId === 'string' && t.divisionId ? t.divisionId : undefined,
           programId: typeof t.programId === 'string' && t.programId ? t.programId : undefined,
           eventId: typeof t.eventId === 'string' && t.eventId ? t.eventId : undefined,
+          milestoneId: typeof t.milestoneId === 'string' && t.milestoneId ? t.milestoneId : undefined,
+          attachments: Array.isArray(t.attachments)
+            ? t.attachments
+                .filter((a: unknown): a is TaskAttachment => Boolean(a && typeof a === 'object' && 'url' in a))
+                .map((a) => ({ label: String(a.label ?? ''), url: String(a.url ?? '') }))
+                .slice(0, 10)
+            : [],
+          submissionEvidence: typeof t.submissionEvidence === 'string' && t.submissionEvidence ? t.submissionEvidence : undefined,
+          submittedAt: t.submittedAt ? tsToIso(t.submittedAt) : undefined,
+          reviewerUid: typeof t.reviewerUid === 'string' && t.reviewerUid ? t.reviewerUid : undefined,
+          reviewerName: typeof t.reviewerName === 'string' && t.reviewerName ? t.reviewerName : undefined,
+          reviewFeedback: typeof t.reviewFeedback === 'string' && t.reviewFeedback ? t.reviewFeedback : undefined,
+          reviewedAt: t.reviewedAt ? tsToIso(t.reviewedAt) : undefined,
           createdBy: String(t.createdBy ?? ''),
           isAssignedToCurrentUser: false,
         };
@@ -1141,13 +1192,32 @@ export async function loadOrganizationBundle(
         organizationId: orgId,
         name,
         description: String(p.description ?? ''),
+        background: typeof p.background === 'string' && p.background ? p.background : undefined,
         period: String(p.period ?? ''),
+        startDate: typeof p.startDate === 'string' && p.startDate ? p.startDate : undefined,
+        endDate: typeof p.endDate === 'string' && p.endDate ? p.endDate : undefined,
         picUid: typeof p.picUid === 'string' && p.picUid ? p.picUid : undefined,
         picName: String(p.picName ?? ''),
         divisionId: typeof p.divisionId === 'string' && p.divisionId ? p.divisionId : undefined,
+        objectives: typeof p.objectives === 'string' && p.objectives ? p.objectives : undefined,
+        targetBeneficiaries: typeof p.targetBeneficiaries === 'string' && p.targetBeneficiaries ? p.targetBeneficiaries : undefined,
+        expectedOutput: typeof p.expectedOutput === 'string' && p.expectedOutput ? p.expectedOutput : undefined,
+        expectedOutcome: typeof p.expectedOutcome === 'string' && p.expectedOutcome ? p.expectedOutcome : undefined,
+        successIndicators: typeof p.successIndicators === 'string' && p.successIndicators ? p.successIndicators : undefined,
+        baselineSummary: typeof p.baselineSummary === 'string' && p.baselineSummary ? p.baselineSummary : undefined,
+        targetSummary: typeof p.targetSummary === 'string' && p.targetSummary ? p.targetSummary : undefined,
+        measurementMethods: typeof p.measurementMethods === 'string' && p.measurementMethods ? p.measurementMethods : undefined,
+        estimatedBudget: typeof p.estimatedBudget === 'number' ? p.estimatedBudget : undefined,
+        realizedBudget: typeof p.realizedBudget === 'number' ? p.realizedBudget : undefined,
+        risksAndMitigation: typeof p.risksAndMitigation === 'string' && p.risksAndMitigation ? p.risksAndMitigation : undefined,
+        rejectionReason: typeof p.rejectionReason === 'string' && p.rejectionReason ? p.rejectionReason : undefined,
+        submittedAt: p.submittedAt ? tsToIso(p.submittedAt) : undefined,
+        approvedByUid: typeof p.approvedByUid === 'string' && p.approvedByUid ? p.approvedByUid : undefined,
+        approvedAt: p.approvedAt ? tsToIso(p.approvedAt) : undefined,
         kpiTarget: typeof p.kpiTarget === 'number' ? p.kpiTarget : undefined,
         kpiCurrent: typeof p.kpiCurrent === 'number' ? p.kpiCurrent : undefined,
         archivedAt: p.archivedAt ? tsToIso(p.archivedAt) : undefined,
+        updatedAt: p.updatedAt ? tsToIso(p.updatedAt) : undefined,
         status: (p.status as ProgramStatus) ?? 'planning',
         createdBy: String(p.createdBy ?? ''),
         linkedEventCount,
@@ -1156,10 +1226,23 @@ export async function loadOrganizationBundle(
       };
     });
 
-    // For non-core members, fetch scoped Committee Only & Coordinators & Core documents matching firestore.rules
+    // For non-core members, fetch scoped Division, Committee Only, and Coordinators & Core documents matching firestore.rules
     const extraDocsSnaps = isCoreOfficer
       ? []
       : await Promise.all([
+          ...divisionMembershipResults
+            .filter((r) => r.isMember)
+            .slice(0, 10)
+            .map((r) =>
+              getDocs(
+                query(
+                  collection(db, 'organizations', orgId, 'documents'),
+                  where('visibility', '==', 'Division'),
+                  where('divisionId', '==', r.id),
+                  limit(40),
+                ),
+              ).catch(() => null),
+            ),
           ...eventCommitteeLists
             .filter((r) => r.eventRole !== null)
             .slice(0, 10)
@@ -1266,6 +1349,8 @@ export async function loadOrganizationBundle(
           : 'violet',
     };
 
+    const roleHistory = await loadRoleHistory(orgId, currentUid, resolvedRole).catch(() => []);
+
     return {
       organization,
       divisions,
@@ -1275,6 +1360,7 @@ export async function loadOrganizationBundle(
       documents,
       announcements,
       members,
+      roleHistory,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, orgPath);
@@ -1293,6 +1379,7 @@ export async function createTask(
     picInitials: string;
     priority: TaskPriority;
     status: TaskStatus;
+    startDate?: string;
     dueDate: string;
     contextType: TaskContextType;
     contextName: string;
@@ -1300,6 +1387,8 @@ export async function createTask(
     divisionId?: string;
     programId?: string;
     eventId?: string;
+    milestoneId?: string;
+    attachments?: TaskAttachment[];
     mentionedNames?: string[];
   },
 ): Promise<TaskItem> {
@@ -1308,6 +1397,14 @@ export async function createTask(
   const cleanDivisionId = input.divisionId && SAFE_ID_RE.test(input.divisionId) ? input.divisionId : undefined;
   const cleanProgramId = input.programId && SAFE_ID_RE.test(input.programId) ? input.programId : undefined;
   const cleanEventId = input.eventId && SAFE_ID_RE.test(input.eventId) ? input.eventId : undefined;
+  const cleanMilestoneId = input.milestoneId && SAFE_ID_RE.test(input.milestoneId) ? input.milestoneId : undefined;
+  const cleanStartDate = input.startDate ? clamp(input.startDate, 20) : undefined;
+  const cleanAttachments = Array.isArray(input.attachments)
+    ? input.attachments
+        .filter((a) => a && typeof a.url === 'string' && a.url.trim())
+        .map((a) => ({ label: clamp(a.label || a.url, 80), url: clamp(a.url.trim(), 500) }))
+        .slice(0, 10)
+    : undefined;
   const payload = {
     id,
     organizationId: orgId,
@@ -1319,6 +1416,7 @@ export async function createTask(
     picInitials: clamp(input.picInitials, 4),
     priority: input.priority,
     status: input.status,
+    ...(cleanStartDate ? { startDate: cleanStartDate } : {}),
     dueDate: clamp(input.dueDate, 20),
     contextType: input.contextType,
     contextName: clamp(input.contextName, 140),
@@ -1326,6 +1424,8 @@ export async function createTask(
     ...(cleanDivisionId ? { divisionId: cleanDivisionId } : {}),
     ...(cleanProgramId ? { programId: cleanProgramId } : {}),
     ...(cleanEventId ? { eventId: cleanEventId } : {}),
+    ...(cleanMilestoneId ? { milestoneId: cleanMilestoneId } : {}),
+    ...(cleanAttachments && cleanAttachments.length > 0 ? { attachments: cleanAttachments } : {}),
     createdBy: user.uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -1356,9 +1456,12 @@ export async function createTask(
     });
     return {
       ...payload,
+      startDate: cleanStartDate,
       divisionId: cleanDivisionId,
       programId: cleanProgramId,
       eventId: cleanEventId,
+      milestoneId: cleanMilestoneId,
+      attachments: cleanAttachments ?? [],
       isAssignedToCurrentUser: input.picUid === user.uid,
     };
   } catch (error) {
@@ -1395,7 +1498,24 @@ export async function updateTaskStatus(
 export async function updateTaskDetails(
   orgId: string,
   taskId: string,
-  updates: { status?: TaskStatus; priority?: TaskPriority; description?: string; dueDate?: string },
+  updates: {
+    status?: TaskStatus;
+    priority?: TaskPriority;
+    description?: string;
+    startDate?: string;
+    dueDate?: string;
+    milestoneId?: string;
+    attachments?: TaskAttachment[];
+    submissionEvidence?: string;
+    markSubmitted?: boolean;
+    picUid?: string;
+    picName?: string;
+    picInitials?: string;
+    reviewerUid?: string;
+    reviewerName?: string;
+    reviewFeedback?: string;
+    markReviewed?: boolean;
+  },
   entityTitle?: string,
   mentionedNames?: string[],
 ): Promise<void> {
@@ -1404,7 +1524,37 @@ export async function updateTaskDetails(
   if (updates.status !== undefined) clean.status = updates.status;
   if (updates.priority !== undefined) clean.priority = updates.priority;
   if (updates.description !== undefined) clean.description = clamp(updates.description, 1200);
+  if (updates.startDate !== undefined) clean.startDate = clamp(updates.startDate, 20);
   if (updates.dueDate !== undefined) clean.dueDate = clamp(updates.dueDate, 20);
+  if (updates.milestoneId !== undefined) {
+    clean.milestoneId = updates.milestoneId && SAFE_ID_RE.test(updates.milestoneId) ? updates.milestoneId : '';
+  }
+  if (updates.attachments !== undefined) {
+    clean.attachments = updates.attachments
+      .filter((a) => a && typeof a.url === 'string' && a.url.trim())
+      .map((a) => ({ label: clamp(a.label || a.url, 80), url: clamp(a.url.trim(), 500) }))
+      .slice(0, 10);
+  }
+  if (updates.submissionEvidence !== undefined) {
+    clean.submissionEvidence = clamp(updates.submissionEvidence, 1000);
+  }
+  if (updates.markSubmitted || updates.status === 'in_review') {
+    clean.submittedAt = serverTimestamp();
+  }
+  if (updates.picUid !== undefined && SAFE_ID_RE.test(updates.picUid)) {
+    clean.picUid = updates.picUid;
+    clean.assigneeUid = updates.picUid;
+  }
+  if (updates.picName !== undefined) clean.picName = clamp(updates.picName, 120);
+  if (updates.picInitials !== undefined) clean.picInitials = clamp(updates.picInitials, 4);
+  if (updates.reviewerUid !== undefined && SAFE_ID_RE.test(updates.reviewerUid)) {
+    clean.reviewerUid = updates.reviewerUid;
+  }
+  if (updates.reviewerName !== undefined) clean.reviewerName = clamp(updates.reviewerName, 120);
+  if (updates.reviewFeedback !== undefined) clean.reviewFeedback = clamp(updates.reviewFeedback, 1000);
+  if (updates.markReviewed) {
+    clean.reviewedAt = serverTimestamp();
+  }
   try {
     await updateDoc(doc(db, 'organizations', orgId, 'tasks', taskId), clean);
     if (entityTitle) {
@@ -1450,44 +1600,100 @@ export async function deleteTask(
 }
 
 /* ---------- Program CRUD ---------- */
+export interface ProgramSaveInput {
+  name: string;
+  description: string;
+  background?: string;
+  period: string;
+  startDate?: string;
+  endDate?: string;
+  picUid?: string;
+  picName: string;
+  divisionId?: string;
+  objectives?: string;
+  targetBeneficiaries?: string;
+  expectedOutput?: string;
+  expectedOutcome?: string;
+  successIndicators?: string;
+  baselineSummary?: string;
+  targetSummary?: string;
+  measurementMethods?: string;
+  estimatedBudget?: number;
+  realizedBudget?: number;
+  risksAndMitigation?: string;
+  kpiTarget?: number;
+  kpiCurrent?: number;
+  status: ProgramStatus;
+}
+
+function cleanProgramFields(input: ProgramSaveInput): Record<string, unknown> {
+  const cleanPicUid = input.picUid && SAFE_ID_RE.test(input.picUid) ? input.picUid : undefined;
+  const cleanDivisionId = input.divisionId && SAFE_ID_RE.test(input.divisionId) ? input.divisionId : undefined;
+  const cleanNum = (v: number | undefined) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : undefined;
+  const out: Record<string, unknown> = {
+    name: clamp(input.name, 120),
+    description: clamp(input.description, 1200),
+    period: clamp(input.period, 60),
+    picName: clamp(input.picName, 120),
+    status: input.status,
+  };
+  if (cleanPicUid) out.picUid = cleanPicUid;
+  if (cleanDivisionId) out.divisionId = cleanDivisionId;
+  if (input.background !== undefined) out.background = clamp(input.background, 1600);
+  if (input.startDate !== undefined) out.startDate = clamp(input.startDate, 20);
+  if (input.endDate !== undefined) out.endDate = clamp(input.endDate, 20);
+  if (input.objectives !== undefined) out.objectives = clamp(input.objectives, 1200);
+  if (input.targetBeneficiaries !== undefined) out.targetBeneficiaries = clamp(input.targetBeneficiaries, 600);
+  if (input.expectedOutput !== undefined) out.expectedOutput = clamp(input.expectedOutput, 800);
+  if (input.expectedOutcome !== undefined) out.expectedOutcome = clamp(input.expectedOutcome, 800);
+  if (input.successIndicators !== undefined) out.successIndicators = clamp(input.successIndicators, 800);
+  if (input.baselineSummary !== undefined) out.baselineSummary = clamp(input.baselineSummary, 600);
+  if (input.targetSummary !== undefined) out.targetSummary = clamp(input.targetSummary, 600);
+  if (input.measurementMethods !== undefined) out.measurementMethods = clamp(input.measurementMethods, 800);
+  if (input.risksAndMitigation !== undefined) out.risksAndMitigation = clamp(input.risksAndMitigation, 1200);
+  const est = cleanNum(input.estimatedBudget);
+  const real = cleanNum(input.realizedBudget);
+  const kpiT = cleanNum(input.kpiTarget);
+  const kpiC = cleanNum(input.kpiCurrent);
+  if (est !== undefined) out.estimatedBudget = est;
+  if (real !== undefined) out.realizedBudget = real;
+  if (kpiT !== undefined) out.kpiTarget = kpiT;
+  if (kpiC !== undefined) out.kpiCurrent = kpiC;
+  return out;
+}
+
 export async function createProgram(
   orgId: string,
   user: User,
-  input: {
-    name: string;
-    description: string;
-    period: string;
-    picUid?: string;
-    picName: string;
-    divisionId?: string;
-    kpiTarget?: number;
-    kpiCurrent?: number;
-    status: ProgramStatus;
-  },
+  input: ProgramSaveInput,
 ): Promise<Program> {
   const id = makeId('prg');
   const path = `organizations/${orgId}/programs/${id}`;
-  const cleanPicUid = input.picUid && SAFE_ID_RE.test(input.picUid) ? input.picUid : undefined;
-  const cleanDivisionId = input.divisionId && SAFE_ID_RE.test(input.divisionId) ? input.divisionId : undefined;
-  const cleanKpiTarget = typeof input.kpiTarget === 'number' && Number.isFinite(input.kpiTarget) ? Math.max(0, input.kpiTarget) : undefined;
-  const cleanKpiCurrent = typeof input.kpiCurrent === 'number' && Number.isFinite(input.kpiCurrent) ? Math.max(0, input.kpiCurrent) : undefined;
+  const fields = cleanProgramFields(input);
   try {
     await setDoc(doc(db, 'organizations', orgId, 'programs', id), {
       id,
       organizationId: orgId,
-      name: clamp(input.name, 120),
-      description: clamp(input.description, 600),
-      period: clamp(input.period, 60),
-      ...(cleanPicUid ? { picUid: cleanPicUid } : {}),
-      picName: clamp(input.picName, 120),
-      ...(cleanDivisionId ? { divisionId: cleanDivisionId } : {}),
-      ...(cleanKpiTarget !== undefined ? { kpiTarget: cleanKpiTarget } : {}),
-      ...(cleanKpiCurrent !== undefined ? { kpiCurrent: cleanKpiCurrent } : {}),
-      status: input.status,
+      ...fields,
       createdBy: user.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    // Record initial status entry in statusHistory subcollection (best-effort)
+    const histId = makeId('ph');
+    setDoc(doc(db, 'organizations', orgId, 'programs', id, 'statusHistory', histId), {
+      id: histId,
+      programId: id,
+      organizationId: orgId,
+      fromStatus: 'new',
+      toStatus: input.status,
+      reason: 'Program created',
+      actorUid: user.uid,
+      actorName: clamp(user.displayName || input.picName || 'Member', 120),
+      createdAt: serverTimestamp(),
+    }).catch(() => undefined);
+
     emitOrgNotification(orgId, {
       category: 'program',
       action: 'created',
@@ -1501,13 +1707,27 @@ export async function createProgram(
       id,
       organizationId: orgId,
       name: clamp(input.name, 120),
-      description: clamp(input.description, 600),
+      description: clamp(input.description, 1200),
+      background: input.background ? clamp(input.background, 1600) : undefined,
       period: clamp(input.period, 60),
-      picUid: cleanPicUid,
+      startDate: input.startDate || undefined,
+      endDate: input.endDate || undefined,
+      picUid: typeof fields.picUid === 'string' ? fields.picUid : undefined,
       picName: clamp(input.picName, 120),
-      divisionId: cleanDivisionId,
-      kpiTarget: cleanKpiTarget,
-      kpiCurrent: cleanKpiCurrent,
+      divisionId: typeof fields.divisionId === 'string' ? fields.divisionId : undefined,
+      objectives: input.objectives || undefined,
+      targetBeneficiaries: input.targetBeneficiaries || undefined,
+      expectedOutput: input.expectedOutput || undefined,
+      expectedOutcome: input.expectedOutcome || undefined,
+      successIndicators: input.successIndicators || undefined,
+      baselineSummary: input.baselineSummary || undefined,
+      targetSummary: input.targetSummary || undefined,
+      measurementMethods: input.measurementMethods || undefined,
+      estimatedBudget: typeof fields.estimatedBudget === 'number' ? fields.estimatedBudget : undefined,
+      realizedBudget: typeof fields.realizedBudget === 'number' ? fields.realizedBudget : undefined,
+      risksAndMitigation: input.risksAndMitigation || undefined,
+      kpiTarget: typeof fields.kpiTarget === 'number' ? fields.kpiTarget : undefined,
+      kpiCurrent: typeof fields.kpiCurrent === 'number' ? fields.kpiCurrent : undefined,
       status: input.status,
       createdBy: user.uid,
       linkedEventCount: 0,
@@ -1545,35 +1765,87 @@ export async function updateProgramStatus(
   }
 }
 
+export async function transitionProgramStatus(
+  orgId: string,
+  program: Pick<Program, 'id' | 'name' | 'status'>,
+  toStatus: ProgramStatus,
+  actor: { uid: string; fullName: string },
+  reason?: string,
+): Promise<ProgramStatusHistoryEntry> {
+  const path = `organizations/${orgId}/programs/${program.id}`;
+  const histId = makeId('ph');
+  const trimmedReason = reason ? clamp(reason.trim(), 800) : '';
+  const patch: Record<string, unknown> = {
+    status: toStatus,
+    updatedAt: serverTimestamp(),
+  };
+  if (toStatus === 'submitted') patch.submittedAt = serverTimestamp();
+  if (toStatus === 'approved') {
+    patch.approvedByUid = actor.uid;
+    patch.approvedAt = serverTimestamp();
+    patch.rejectionReason = '';
+  }
+  if (toStatus === 'rejected') {
+    patch.rejectionReason = trimmedReason || 'Revision requested by reviewer.';
+  }
+  if (toStatus === 'archived') {
+    patch.archivedAt = serverTimestamp();
+  } else if (program.status === 'archived') {
+    patch.archivedAt = null;
+  }
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'organizations', orgId, 'programs', program.id), patch);
+    batch.set(doc(db, 'organizations', orgId, 'programs', program.id, 'statusHistory', histId), {
+      id: histId,
+      programId: program.id,
+      organizationId: orgId,
+      fromStatus: String(program.status),
+      toStatus: String(toStatus),
+      ...(trimmedReason ? { reason: trimmedReason } : {}),
+      actorUid: actor.uid,
+      actorName: clamp(actor.fullName || 'Member', 120),
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    emitOrgNotification(orgId, {
+      category: 'program',
+      action: 'status_changed',
+      title: clamp(program.name, 160),
+      detail: trimmedReason ? `${toStatus} · ${trimmedReason}` : String(toStatus),
+      targetRoute: 'programs',
+      targetId: program.id,
+      audienceScope: toStatus === 'submitted' ? 'core' : 'org',
+    });
+
+    return {
+      id: histId,
+      programId: program.id,
+      organizationId: orgId,
+      fromStatus: String(program.status),
+      toStatus: String(toStatus),
+      reason: trimmedReason || undefined,
+      actorUid: actor.uid,
+      actorName: actor.fullName || 'Member',
+      createdAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function updateProgram(
   orgId: string,
   programId: string,
-  input: {
-    name: string;
-    description: string;
-    period: string;
-    picUid?: string;
-    picName: string;
-    divisionId?: string;
-    kpiTarget?: number;
-    kpiCurrent?: number;
-    status: ProgramStatus;
-  },
+  input: ProgramSaveInput,
 ): Promise<void> {
   const path = `organizations/${orgId}/programs/${programId}`;
-  const cleanPicUid = input.picUid && SAFE_ID_RE.test(input.picUid) ? input.picUid : undefined;
-  const cleanDivisionId = input.divisionId && SAFE_ID_RE.test(input.divisionId) ? input.divisionId : undefined;
+  const fields = cleanProgramFields(input);
   try {
     await updateDoc(doc(db, 'organizations', orgId, 'programs', programId), {
-      name: clamp(input.name, 120),
-      description: clamp(input.description, 600),
-      period: clamp(input.period, 40),
-      ...(cleanPicUid ? { picUid: cleanPicUid } : {}),
-      picName: clamp(input.picName, 120),
-      ...(cleanDivisionId ? { divisionId: cleanDivisionId } : {}),
-      ...(typeof input.kpiTarget === 'number' && Number.isFinite(input.kpiTarget) ? { kpiTarget: Math.max(0, input.kpiTarget) } : {}),
-      ...(typeof input.kpiCurrent === 'number' && Number.isFinite(input.kpiCurrent) ? { kpiCurrent: Math.max(0, input.kpiCurrent) } : {}),
-      status: input.status,
+      ...fields,
       updatedAt: serverTimestamp(),
     });
     emitOrgNotification(orgId, {
@@ -1600,6 +1872,7 @@ export async function archiveProgram(
   try {
     await updateDoc(doc(db, 'organizations', orgId, 'programs', programId), {
       archivedAt: archived ? serverTimestamp() : null,
+      status: archived ? 'archived' : 'planned',
       updatedAt: serverTimestamp(),
     });
     emitOrgNotification(orgId, {
@@ -1639,6 +1912,710 @@ export async function deleteProgram(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+/* ---------- Phase 3: Program Workspace Subcollections ---------- */
+
+export async function loadProgramWorkspace(
+  orgId: string,
+  programId: string,
+): Promise<ProgramWorkspaceBundle> {
+  const basePath = `organizations/${orgId}/programs/${programId}`;
+  try {
+    const [teamSnap, milestonesSnap, kpisSnap, historySnap, budgetSnap, evalSnap] =
+      await Promise.all([
+        getDocs(query(collection(db, basePath, 'team'), limit(100))),
+        getDocs(query(collection(db, basePath, 'milestones'), limit(100))),
+        getDocs(query(collection(db, basePath, 'kpis'), limit(100))),
+        getDocs(query(collection(db, basePath, 'statusHistory'), orderBy('createdAt', 'desc'), limit(60))).catch(
+          () => getDocs(query(collection(db, basePath, 'statusHistory'), limit(60))),
+        ),
+        getDocs(query(collection(db, basePath, 'budgetItems'), limit(100))),
+        getDoc(doc(db, basePath, 'evaluation', 'current')),
+      ]);
+
+    const team: ProgramTeamMember[] = teamSnap.docs.map((d) => {
+      const r = d.data();
+      return {
+        uid: String(r.uid ?? d.id),
+        programId,
+        organizationId: orgId,
+        fullName: String(r.fullName ?? ''),
+        initials: String(r.initials ?? 'M'),
+        role: String(r.role ?? 'Team Member'),
+        responsibility: String(r.responsibility ?? ''),
+        assignedByUid: String(r.assignedByUid ?? ''),
+        joinedAt: tsToIso(r.joinedAt),
+        updatedAt: tsToIso(r.updatedAt),
+      };
+    });
+
+    const milestones: ProgramMilestone[] = milestonesSnap.docs
+      .map((d) => {
+        const r = d.data();
+        return {
+          id: d.id,
+          programId,
+          organizationId: orgId,
+          title: String(r.title ?? ''),
+          description: String(r.description ?? ''),
+          targetDate: String(r.targetDate ?? ''),
+          ownerUid: typeof r.ownerUid === 'string' && r.ownerUid ? r.ownerUid : undefined,
+          ownerName: String(r.ownerName ?? ''),
+          criteria: String(r.criteria ?? ''),
+          taskIds: Array.isArray(r.taskIds) ? r.taskIds.map(String).slice(0, 50) : [],
+          weight: typeof r.weight === 'number' && r.weight > 0 ? r.weight : 1,
+          status: (r.status as MilestoneStatus) ?? 'not_started',
+          completedAt: r.completedAt ? tsToIso(r.completedAt) : undefined,
+          createdBy: String(r.createdBy ?? ''),
+          createdAt: tsToIso(r.createdAt),
+          updatedAt: tsToIso(r.updatedAt),
+        };
+      })
+      .sort((a, b) => (a.targetDate || '9999').localeCompare(b.targetDate || '9999'));
+
+    const kpis: ProgramKpi[] = kpisSnap.docs.map((d) => {
+      const r = d.data();
+      return {
+        id: d.id,
+        programId,
+        organizationId: orgId,
+        name: String(r.name ?? ''),
+        category: (r.category as KpiCategory) ?? 'output',
+        kpiType: (r.kpiType as KpiType) ?? 'quantitative',
+        baseline: typeof r.baseline === 'number' ? r.baseline : undefined,
+        target: typeof r.target === 'number' ? r.target : undefined,
+        actual: typeof r.actual === 'number' ? r.actual : undefined,
+        unit: typeof r.unit === 'string' ? r.unit : undefined,
+        qualitativeTarget: typeof r.qualitativeTarget === 'string' ? r.qualitativeTarget : undefined,
+        qualitativeActual: typeof r.qualitativeActual === 'string' ? r.qualitativeActual : undefined,
+        measurementMethod: String(r.measurementMethod ?? ''),
+        evidence: String(r.evidence ?? ''),
+        ownerUid: typeof r.ownerUid === 'string' && r.ownerUid ? r.ownerUid : undefined,
+        ownerName: String(r.ownerName ?? ''),
+        reportingDate: String(r.reportingDate ?? ''),
+        updatedByUid: String(r.updatedByUid ?? ''),
+        createdAt: tsToIso(r.createdAt),
+        updatedAt: tsToIso(r.updatedAt),
+      };
+    });
+
+    const statusHistory: ProgramStatusHistoryEntry[] = historySnap.docs
+      .map((d) => {
+        const r = d.data();
+        return {
+          id: d.id,
+          programId,
+          organizationId: orgId,
+          fromStatus: String(r.fromStatus ?? ''),
+          toStatus: String(r.toStatus ?? ''),
+          reason: typeof r.reason === 'string' && r.reason ? r.reason : undefined,
+          actorUid: String(r.actorUid ?? ''),
+          actorName: String(r.actorName ?? ''),
+          createdAt: tsToIso(r.createdAt),
+        };
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+    const budgetItems: ProgramBudgetItem[] = budgetSnap.docs.map((d) => {
+      const r = d.data();
+      return {
+        id: d.id,
+        programId,
+        organizationId: orgId,
+        title: String(r.title ?? ''),
+        category: String(r.category ?? 'Operations'),
+        plannedAmount: typeof r.plannedAmount === 'number' ? r.plannedAmount : 0,
+        realizedAmount: typeof r.realizedAmount === 'number' ? r.realizedAmount : 0,
+        status: (r.status as BudgetItemStatus) ?? 'planned',
+        note: String(r.note ?? ''),
+        updatedByUid: String(r.updatedByUid ?? ''),
+        createdAt: tsToIso(r.createdAt),
+        updatedAt: tsToIso(r.updatedAt),
+      };
+    });
+
+    let evaluation: ProgramEvaluation | null = null;
+    if (evalSnap.exists()) {
+      const r = evalSnap.data();
+      evaluation = {
+        programId,
+        organizationId: orgId,
+        objectiveAchievement: String(r.objectiveAchievement ?? ''),
+        outputAchievement: String(r.outputAchievement ?? ''),
+        outcomeAssessment: String(r.outcomeAssessment ?? ''),
+        budgetPlanned: typeof r.budgetPlanned === 'number' ? r.budgetPlanned : 0,
+        budgetRealized: typeof r.budgetRealized === 'number' ? r.budgetRealized : 0,
+        timelinePerformance: String(r.timelinePerformance ?? ''),
+        obstacles: String(r.obstacles ?? ''),
+        lessonsLearned: String(r.lessonsLearned ?? ''),
+        recommendations: String(r.recommendations ?? ''),
+        status: (r.status as EvaluationStatus) ?? 'draft',
+        reviewNote: typeof r.reviewNote === 'string' && r.reviewNote ? r.reviewNote : undefined,
+        submittedByUid: typeof r.submittedByUid === 'string' && r.submittedByUid ? r.submittedByUid : undefined,
+        submittedByName: typeof r.submittedByName === 'string' && r.submittedByName ? r.submittedByName : undefined,
+        submittedAt: r.submittedAt ? tsToIso(r.submittedAt) : undefined,
+        reviewedByUid: typeof r.reviewedByUid === 'string' && r.reviewedByUid ? r.reviewedByUid : undefined,
+        reviewedByName: typeof r.reviewedByName === 'string' && r.reviewedByName ? r.reviewedByName : undefined,
+        reviewedAt: r.reviewedAt ? tsToIso(r.reviewedAt) : undefined,
+        updatedAt: tsToIso(r.updatedAt),
+      };
+    }
+
+    return { team, milestones, kpis, statusHistory, budgetItems, evaluation };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, basePath);
+  }
+}
+
+export async function loadOrgProgramMilestones(
+  orgId: string,
+  programs: Pick<Program, 'id' | 'archivedAt'>[],
+): Promise<ProgramMilestone[]> {
+  const active = programs.filter((p) => !p.archivedAt).slice(0, 20);
+  if (active.length === 0) return [];
+  const results = await Promise.all(
+    active.map((p) =>
+      getDocs(query(collection(db, 'organizations', orgId, 'programs', p.id, 'milestones'), limit(30)))
+        .then((snap) =>
+          snap.docs.map((d) => {
+            const r = d.data();
+            return {
+              id: d.id,
+              programId: p.id,
+              organizationId: orgId,
+              title: String(r.title ?? ''),
+              description: String(r.description ?? ''),
+              targetDate: String(r.targetDate ?? ''),
+              ownerUid: typeof r.ownerUid === 'string' && r.ownerUid ? r.ownerUid : undefined,
+              ownerName: String(r.ownerName ?? ''),
+              criteria: String(r.criteria ?? ''),
+              taskIds: Array.isArray(r.taskIds) ? r.taskIds.map(String).slice(0, 50) : [],
+              weight: typeof r.weight === 'number' && r.weight > 0 ? r.weight : 1,
+              status: (r.status as MilestoneStatus) ?? 'not_started',
+              completedAt: r.completedAt ? tsToIso(r.completedAt) : undefined,
+              createdBy: String(r.createdBy ?? ''),
+              createdAt: tsToIso(r.createdAt),
+              updatedAt: tsToIso(r.updatedAt),
+            } as ProgramMilestone;
+          }),
+        )
+        .catch(() => [] as ProgramMilestone[]),
+    ),
+  );
+  return results.flat().sort((a, b) => (a.targetDate || '9999').localeCompare(b.targetDate || '9999'));
+}
+
+export async function upsertProgramTeamMember(
+  orgId: string,
+  programId: string,
+  actorUid: string,
+  input: {
+    uid: string;
+    fullName: string;
+    initials: string;
+    role: string;
+    responsibility: string;
+    isUpdate?: boolean;
+  },
+): Promise<ProgramTeamMember> {
+  const path = `organizations/${orgId}/programs/${programId}/team/${input.uid}`;
+  const ref = doc(db, 'organizations', orgId, 'programs', programId, 'team', input.uid);
+  try {
+    if (input.isUpdate) {
+      await updateDoc(ref, {
+        fullName: clamp(input.fullName, 120),
+        initials: clamp(input.initials, 4),
+        role: clamp(input.role || 'Team Member', 80),
+        responsibility: clamp(input.responsibility, 400),
+        assignedByUid: actorUid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        uid: input.uid,
+        programId,
+        organizationId: orgId,
+        fullName: clamp(input.fullName, 120),
+        initials: clamp(input.initials, 4),
+        role: clamp(input.role || 'Team Member', 80),
+        responsibility: clamp(input.responsibility, 400),
+        assignedByUid: actorUid,
+        joinedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    const now = new Date().toISOString();
+    return {
+      uid: input.uid,
+      programId,
+      organizationId: orgId,
+      fullName: clamp(input.fullName, 120),
+      initials: clamp(input.initials, 4),
+      role: clamp(input.role || 'Team Member', 80),
+      responsibility: clamp(input.responsibility, 400),
+      assignedByUid: actorUid,
+      joinedAt: now,
+      updatedAt: now,
+    };
+  } catch (error) {
+    handleFirestoreError(error, input.isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function removeProgramTeamMember(
+  orgId: string,
+  programId: string,
+  memberUid: string,
+): Promise<void> {
+  const path = `organizations/${orgId}/programs/${programId}/team/${memberUid}`;
+  try {
+    await deleteDoc(doc(db, 'organizations', orgId, 'programs', programId, 'team', memberUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function createProgramMilestone(
+  orgId: string,
+  programId: string,
+  actorUid: string,
+  input: {
+    title: string;
+    description: string;
+    targetDate: string;
+    ownerUid?: string;
+    ownerName: string;
+    criteria: string;
+    taskIds: string[];
+    weight: number;
+    status: MilestoneStatus;
+  },
+): Promise<ProgramMilestone> {
+  const id = makeId('mls');
+  const path = `organizations/${orgId}/programs/${programId}/milestones/${id}`;
+  const cleanOwnerUid = input.ownerUid && SAFE_ID_RE.test(input.ownerUid) ? input.ownerUid : undefined;
+  const cleanWeight = Number.isFinite(input.weight) && input.weight > 0 ? Math.min(1000, input.weight) : 1;
+  const cleanTaskIds = input.taskIds.filter((tid) => SAFE_ID_RE.test(tid)).slice(0, 50);
+  try {
+    await setDoc(doc(db, 'organizations', orgId, 'programs', programId, 'milestones', id), {
+      id,
+      programId,
+      organizationId: orgId,
+      title: clamp(input.title, 160),
+      description: clamp(input.description, 800),
+      targetDate: clamp(input.targetDate, 20),
+      ...(cleanOwnerUid ? { ownerUid: cleanOwnerUid } : {}),
+      ownerName: clamp(input.ownerName, 120),
+      criteria: clamp(input.criteria, 600),
+      taskIds: cleanTaskIds,
+      weight: cleanWeight,
+      status: input.status,
+      completedAt: input.status === 'completed' ? serverTimestamp() : null,
+      createdBy: actorUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const now = new Date().toISOString();
+    return {
+      id,
+      programId,
+      organizationId: orgId,
+      title: clamp(input.title, 160),
+      description: clamp(input.description, 800),
+      targetDate: clamp(input.targetDate, 20),
+      ownerUid: cleanOwnerUid,
+      ownerName: clamp(input.ownerName, 120),
+      criteria: clamp(input.criteria, 600),
+      taskIds: cleanTaskIds,
+      weight: cleanWeight,
+      status: input.status,
+      completedAt: input.status === 'completed' ? now : undefined,
+      createdBy: actorUid,
+      createdAt: now,
+      updatedAt: now,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateProgramMilestone(
+  orgId: string,
+  programId: string,
+  milestoneId: string,
+  updates: Partial<{
+    title: string;
+    description: string;
+    targetDate: string;
+    ownerUid: string;
+    ownerName: string;
+    criteria: string;
+    taskIds: string[];
+    weight: number;
+    status: MilestoneStatus;
+  }>,
+): Promise<void> {
+  const path = `organizations/${orgId}/programs/${programId}/milestones/${milestoneId}`;
+  const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (updates.title !== undefined) clean.title = clamp(updates.title, 160);
+  if (updates.description !== undefined) clean.description = clamp(updates.description, 800);
+  if (updates.targetDate !== undefined) clean.targetDate = clamp(updates.targetDate, 20);
+  if (updates.ownerUid !== undefined) {
+    clean.ownerUid = updates.ownerUid && SAFE_ID_RE.test(updates.ownerUid) ? updates.ownerUid : '';
+  }
+  if (updates.ownerName !== undefined) clean.ownerName = clamp(updates.ownerName, 120);
+  if (updates.criteria !== undefined) clean.criteria = clamp(updates.criteria, 600);
+  if (updates.taskIds !== undefined) {
+    clean.taskIds = updates.taskIds.filter((tid) => SAFE_ID_RE.test(tid)).slice(0, 50);
+  }
+  if (updates.weight !== undefined && Number.isFinite(updates.weight) && updates.weight > 0) {
+    clean.weight = Math.min(1000, updates.weight);
+  }
+  if (updates.status !== undefined) {
+    clean.status = updates.status;
+    clean.completedAt = updates.status === 'completed' ? serverTimestamp() : null;
+  }
+  try {
+    await updateDoc(doc(db, 'organizations', orgId, 'programs', programId, 'milestones', milestoneId), clean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteProgramMilestone(
+  orgId: string,
+  programId: string,
+  milestoneId: string,
+): Promise<void> {
+  const path = `organizations/${orgId}/programs/${programId}/milestones/${milestoneId}`;
+  try {
+    await deleteDoc(doc(db, 'organizations', orgId, 'programs', programId, 'milestones', milestoneId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function createProgramKpi(
+  orgId: string,
+  programId: string,
+  actorUid: string,
+  input: {
+    name: string;
+    category: KpiCategory;
+    kpiType: KpiType;
+    baseline?: number;
+    target?: number;
+    actual?: number;
+    unit?: string;
+    qualitativeTarget?: string;
+    qualitativeActual?: string;
+    measurementMethod: string;
+    evidence: string;
+    ownerUid?: string;
+    ownerName: string;
+    reportingDate: string;
+  },
+): Promise<ProgramKpi> {
+  const id = makeId('kpi');
+  const path = `organizations/${orgId}/programs/${programId}/kpis/${id}`;
+  const cleanOwnerUid = input.ownerUid && SAFE_ID_RE.test(input.ownerUid) ? input.ownerUid : undefined;
+  const payload: Record<string, unknown> = {
+    id,
+    programId,
+    organizationId: orgId,
+    name: clamp(input.name, 160),
+    category: input.category,
+    kpiType: input.kpiType,
+    measurementMethod: clamp(input.measurementMethod, 600),
+    evidence: clamp(input.evidence, 800),
+    ownerName: clamp(input.ownerName, 120),
+    reportingDate: clamp(input.reportingDate, 20),
+    updatedByUid: actorUid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanOwnerUid) payload.ownerUid = cleanOwnerUid;
+  if (input.kpiType === 'quantitative') {
+    if (typeof input.baseline === 'number' && Number.isFinite(input.baseline)) payload.baseline = input.baseline;
+    if (typeof input.target === 'number' && Number.isFinite(input.target)) payload.target = input.target;
+    if (typeof input.actual === 'number' && Number.isFinite(input.actual)) payload.actual = input.actual;
+    if (input.unit) payload.unit = clamp(input.unit, 40);
+  } else {
+    if (input.qualitativeTarget) payload.qualitativeTarget = clamp(input.qualitativeTarget, 600);
+    if (input.qualitativeActual) payload.qualitativeActual = clamp(input.qualitativeActual, 600);
+  }
+  try {
+    await setDoc(doc(db, 'organizations', orgId, 'programs', programId, 'kpis', id), payload);
+    const now = new Date().toISOString();
+    return {
+      id,
+      programId,
+      organizationId: orgId,
+      name: clamp(input.name, 160),
+      category: input.category,
+      kpiType: input.kpiType,
+      baseline: typeof payload.baseline === 'number' ? payload.baseline : undefined,
+      target: typeof payload.target === 'number' ? payload.target : undefined,
+      actual: typeof payload.actual === 'number' ? payload.actual : undefined,
+      unit: typeof payload.unit === 'string' ? payload.unit : undefined,
+      qualitativeTarget: typeof payload.qualitativeTarget === 'string' ? payload.qualitativeTarget : undefined,
+      qualitativeActual: typeof payload.qualitativeActual === 'string' ? payload.qualitativeActual : undefined,
+      measurementMethod: clamp(input.measurementMethod, 600),
+      evidence: clamp(input.evidence, 800),
+      ownerUid: cleanOwnerUid,
+      ownerName: clamp(input.ownerName, 120),
+      reportingDate: clamp(input.reportingDate, 20),
+      updatedByUid: actorUid,
+      createdAt: now,
+      updatedAt: now,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateProgramKpi(
+  orgId: string,
+  programId: string,
+  kpiId: string,
+  actorUid: string,
+  updates: Partial<{
+    name: string;
+    category: KpiCategory;
+    kpiType: KpiType;
+    baseline: number;
+    target: number;
+    actual: number;
+    unit: string;
+    qualitativeTarget: string;
+    qualitativeActual: string;
+    measurementMethod: string;
+    evidence: string;
+    ownerName: string;
+    reportingDate: string;
+  }>,
+): Promise<void> {
+  const path = `organizations/${orgId}/programs/${programId}/kpis/${kpiId}`;
+  const clean: Record<string, unknown> = {
+    updatedByUid: actorUid,
+    updatedAt: serverTimestamp(),
+  };
+  if (updates.name !== undefined) clean.name = clamp(updates.name, 160);
+  if (updates.category !== undefined) clean.category = updates.category;
+  if (updates.kpiType !== undefined) clean.kpiType = updates.kpiType;
+  if (typeof updates.baseline === 'number' && Number.isFinite(updates.baseline)) clean.baseline = updates.baseline;
+  if (typeof updates.target === 'number' && Number.isFinite(updates.target)) clean.target = updates.target;
+  if (typeof updates.actual === 'number' && Number.isFinite(updates.actual)) clean.actual = updates.actual;
+  if (updates.unit !== undefined) clean.unit = clamp(updates.unit, 40);
+  if (updates.qualitativeTarget !== undefined) clean.qualitativeTarget = clamp(updates.qualitativeTarget, 600);
+  if (updates.qualitativeActual !== undefined) clean.qualitativeActual = clamp(updates.qualitativeActual, 600);
+  if (updates.measurementMethod !== undefined) clean.measurementMethod = clamp(updates.measurementMethod, 600);
+  if (updates.evidence !== undefined) clean.evidence = clamp(updates.evidence, 800);
+  if (updates.ownerName !== undefined) clean.ownerName = clamp(updates.ownerName, 120);
+  if (updates.reportingDate !== undefined) clean.reportingDate = clamp(updates.reportingDate, 20);
+  try {
+    await updateDoc(doc(db, 'organizations', orgId, 'programs', programId, 'kpis', kpiId), clean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteProgramKpi(
+  orgId: string,
+  programId: string,
+  kpiId: string,
+): Promise<void> {
+  const path = `organizations/${orgId}/programs/${programId}/kpis/${kpiId}`;
+  try {
+    await deleteDoc(doc(db, 'organizations', orgId, 'programs', programId, 'kpis', kpiId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function createProgramBudgetItem(
+  orgId: string,
+  programId: string,
+  actorUid: string,
+  input: {
+    title: string;
+    category: string;
+    plannedAmount: number;
+    realizedAmount: number;
+    status: BudgetItemStatus;
+    note: string;
+  },
+): Promise<ProgramBudgetItem> {
+  const id = makeId('bgt');
+  const path = `organizations/${orgId}/programs/${programId}/budgetItems/${id}`;
+  const plannedAmount = Math.max(0, Number.isFinite(input.plannedAmount) ? input.plannedAmount : 0);
+  const realizedAmount = Math.max(0, Number.isFinite(input.realizedAmount) ? input.realizedAmount : 0);
+  try {
+    await setDoc(doc(db, 'organizations', orgId, 'programs', programId, 'budgetItems', id), {
+      id,
+      programId,
+      organizationId: orgId,
+      title: clamp(input.title, 160),
+      category: clamp(input.category || 'Operations', 80),
+      plannedAmount,
+      realizedAmount,
+      status: input.status,
+      note: clamp(input.note, 600),
+      updatedByUid: actorUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const now = new Date().toISOString();
+    return {
+      id,
+      programId,
+      organizationId: orgId,
+      title: clamp(input.title, 160),
+      category: clamp(input.category || 'Operations', 80),
+      plannedAmount,
+      realizedAmount,
+      status: input.status,
+      note: clamp(input.note, 600),
+      updatedByUid: actorUid,
+      createdAt: now,
+      updatedAt: now,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateProgramBudgetItem(
+  orgId: string,
+  programId: string,
+  itemId: string,
+  actorUid: string,
+  updates: Partial<{
+    title: string;
+    category: string;
+    plannedAmount: number;
+    realizedAmount: number;
+    status: BudgetItemStatus;
+    note: string;
+  }>,
+): Promise<void> {
+  const path = `organizations/${orgId}/programs/${programId}/budgetItems/${itemId}`;
+  const clean: Record<string, unknown> = {
+    updatedByUid: actorUid,
+    updatedAt: serverTimestamp(),
+  };
+  if (updates.title !== undefined) clean.title = clamp(updates.title, 160);
+  if (updates.category !== undefined) clean.category = clamp(updates.category, 80);
+  if (typeof updates.plannedAmount === 'number' && Number.isFinite(updates.plannedAmount)) {
+    clean.plannedAmount = Math.max(0, updates.plannedAmount);
+  }
+  if (typeof updates.realizedAmount === 'number' && Number.isFinite(updates.realizedAmount)) {
+    clean.realizedAmount = Math.max(0, updates.realizedAmount);
+  }
+  if (updates.status !== undefined) clean.status = updates.status;
+  if (updates.note !== undefined) clean.note = clamp(updates.note, 600);
+  try {
+    await updateDoc(doc(db, 'organizations', orgId, 'programs', programId, 'budgetItems', itemId), clean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteProgramBudgetItem(
+  orgId: string,
+  programId: string,
+  itemId: string,
+): Promise<void> {
+  const path = `organizations/${orgId}/programs/${programId}/budgetItems/${itemId}`;
+  try {
+    await deleteDoc(doc(db, 'organizations', orgId, 'programs', programId, 'budgetItems', itemId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveProgramEvaluation(
+  orgId: string,
+  programId: string,
+  actor: { uid: string; fullName: string },
+  input: {
+    objectiveAchievement: string;
+    outputAchievement: string;
+    outcomeAssessment: string;
+    budgetPlanned: number;
+    budgetRealized: number;
+    timelinePerformance: string;
+    obstacles: string;
+    lessonsLearned: string;
+    recommendations: string;
+    status: EvaluationStatus;
+    reviewNote?: string;
+    exists: boolean;
+  },
+): Promise<ProgramEvaluation> {
+  const path = `organizations/${orgId}/programs/${programId}/evaluation/current`;
+  const ref = doc(db, 'organizations', orgId, 'programs', programId, 'evaluation', 'current');
+  const budgetPlanned = Math.max(0, Number.isFinite(input.budgetPlanned) ? input.budgetPlanned : 0);
+  const budgetRealized = Math.max(0, Number.isFinite(input.budgetRealized) ? input.budgetRealized : 0);
+  const payload: Record<string, unknown> = {
+    programId,
+    organizationId: orgId,
+    objectiveAchievement: clamp(input.objectiveAchievement, 1200),
+    outputAchievement: clamp(input.outputAchievement, 1200),
+    outcomeAssessment: clamp(input.outcomeAssessment, 1200),
+    budgetPlanned,
+    budgetRealized,
+    timelinePerformance: clamp(input.timelinePerformance, 1000),
+    obstacles: clamp(input.obstacles, 1200),
+    lessonsLearned: clamp(input.lessonsLearned, 1200),
+    recommendations: clamp(input.recommendations, 1200),
+    status: input.status,
+    updatedAt: serverTimestamp(),
+  };
+  if (input.reviewNote !== undefined) payload.reviewNote = clamp(input.reviewNote, 1000);
+  if (input.status === 'submitted') {
+    payload.submittedByUid = actor.uid;
+    payload.submittedByName = clamp(actor.fullName || 'Member', 120);
+    payload.submittedAt = serverTimestamp();
+  }
+  if (input.status === 'finalized') {
+    payload.reviewedByUid = actor.uid;
+    payload.reviewedByName = clamp(actor.fullName || 'Owner', 120);
+    payload.reviewedAt = serverTimestamp();
+  }
+  try {
+    if (input.exists) {
+      await updateDoc(ref, payload);
+    } else {
+      await setDoc(ref, payload);
+    }
+    const now = new Date().toISOString();
+    return {
+      programId,
+      organizationId: orgId,
+      objectiveAchievement: clamp(input.objectiveAchievement, 1200),
+      outputAchievement: clamp(input.outputAchievement, 1200),
+      outcomeAssessment: clamp(input.outcomeAssessment, 1200),
+      budgetPlanned,
+      budgetRealized,
+      timelinePerformance: clamp(input.timelinePerformance, 1000),
+      obstacles: clamp(input.obstacles, 1200),
+      lessonsLearned: clamp(input.lessonsLearned, 1200),
+      recommendations: clamp(input.recommendations, 1200),
+      status: input.status,
+      reviewNote: input.reviewNote ? clamp(input.reviewNote, 1000) : undefined,
+      submittedByUid: input.status === 'submitted' ? actor.uid : undefined,
+      submittedByName: input.status === 'submitted' ? actor.fullName : undefined,
+      submittedAt: input.status === 'submitted' ? now : undefined,
+      reviewedByUid: input.status === 'finalized' ? actor.uid : undefined,
+      reviewedByName: input.status === 'finalized' ? actor.fullName : undefined,
+      reviewedAt: input.status === 'finalized' ? now : undefined,
+      updatedAt: now,
+    };
+  } catch (error) {
+    handleFirestoreError(error, input.exists ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
@@ -2337,15 +3314,23 @@ export async function uploadDocumentFile(
       targetRoute: 'documents',
       targetId: docId,
       audienceScope:
-        input.visibility === 'Committee Only' && cleanEventId
+        input.visibility === 'Private'
+          ? 'direct'
+          : input.visibility === 'Division' && cleanDivisionId
+          ? 'division'
+          : input.visibility === 'Committee Only' && cleanEventId
           ? 'event'
           : input.visibility === 'Coordinators & Core' && cleanDivisionId
           ? 'division'
           : input.visibility === 'Coordinators & Core'
           ? 'core'
           : 'org',
-      targetDivisionId: input.visibility === 'Coordinators & Core' ? cleanDivisionId : undefined,
+      targetDivisionId:
+        input.visibility === 'Division' || input.visibility === 'Coordinators & Core'
+          ? cleanDivisionId
+          : undefined,
       targetEventId: input.visibility === 'Committee Only' ? cleanEventId : undefined,
+      targetUids: input.visibility === 'Private' ? [user.uid] : undefined,
     });
 
     return {
@@ -2435,16 +3420,124 @@ export async function archiveDocument(
       targetRoute: 'documents',
       targetId: docItem.id,
       audienceScope:
-        docItem.visibility === 'Committee Only' && docItem.eventId
+        docItem.visibility === 'Private'
+          ? 'direct'
+          : docItem.visibility === 'Division' && docItem.divisionId
+          ? 'division'
+          : docItem.visibility === 'Committee Only' && docItem.eventId
           ? 'event'
           : docItem.visibility === 'Coordinators & Core' && docItem.divisionId
           ? 'division'
           : docItem.visibility === 'Coordinators & Core'
           ? 'core'
           : 'org',
-      targetDivisionId: docItem.visibility === 'Coordinators & Core' ? docItem.divisionId : undefined,
+      targetDivisionId:
+        docItem.visibility === 'Division' || docItem.visibility === 'Coordinators & Core'
+          ? docItem.divisionId
+          : undefined,
       targetEventId: docItem.visibility === 'Committee Only' ? docItem.eventId : undefined,
+      targetUids: docItem.visibility === 'Private' ? [docItem.uploadedByUid] : undefined,
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateDocumentMetadata(
+  orgId: string,
+  docItem: DocumentItem,
+  updates: {
+    title: string;
+    description: string;
+    folder: string;
+    category: DocumentCategory;
+    visibility?: DocumentVisibility;
+    divisionId?: string;
+    programId?: string;
+    eventId?: string;
+    canChangeScope?: boolean;
+  },
+  actorUid: string,
+): Promise<DocumentItem> {
+  const path = `organizations/${orgId}/documents/${docItem.id}`;
+  const cleanTitle = clamp(updates.title || docItem.title, 160);
+  const cleanDescription = clamp(updates.description || '', 600);
+  const cleanFolder = clamp(updates.folder || 'General', 80);
+  const nextVersion = Math.max(1, (docItem.version ?? 1) + 1);
+  const canChangeScope = updates.canChangeScope !== false;
+
+  const nextVisibility = canChangeScope && updates.visibility ? updates.visibility : docItem.visibility;
+  const cleanDivisionId =
+    updates.divisionId && SAFE_ID_RE.test(updates.divisionId) ? updates.divisionId : undefined;
+  const cleanProgramId =
+    updates.programId && SAFE_ID_RE.test(updates.programId) ? updates.programId : undefined;
+  const cleanEventId =
+    updates.eventId && SAFE_ID_RE.test(updates.eventId) ? updates.eventId : undefined;
+
+  const payload: Record<string, unknown> = {
+    title: cleanTitle,
+    description: cleanDescription,
+    folder: cleanFolder,
+    category: updates.category,
+    version: nextVersion,
+    updatedByUid: actorUid,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (canChangeScope) {
+    payload.visibility = nextVisibility;
+    payload.divisionId = cleanDivisionId ? cleanDivisionId : deleteField();
+    payload.programId = cleanProgramId ? cleanProgramId : deleteField();
+    payload.eventId = cleanEventId ? cleanEventId : deleteField();
+  }
+
+  try {
+    await updateDoc(doc(db, 'organizations', orgId, 'documents', docItem.id), payload);
+
+    const effDivisionId = canChangeScope ? cleanDivisionId : docItem.divisionId;
+    const effEventId = canChangeScope ? cleanEventId : docItem.eventId;
+
+    emitOrgNotification(orgId, {
+      category: 'organization',
+      action: 'updated',
+      title: cleanTitle,
+      detail: `v${nextVersion} · ${updates.category}`,
+      targetRoute: 'documents',
+      targetId: docItem.id,
+      audienceScope:
+        nextVisibility === 'Private'
+          ? 'direct'
+          : nextVisibility === 'Division' && effDivisionId
+          ? 'division'
+          : nextVisibility === 'Committee Only' && effEventId
+          ? 'event'
+          : nextVisibility === 'Coordinators & Core' && effDivisionId
+          ? 'division'
+          : nextVisibility === 'Coordinators & Core'
+          ? 'core'
+          : 'org',
+      targetDivisionId:
+        nextVisibility === 'Division' || nextVisibility === 'Coordinators & Core'
+          ? effDivisionId
+          : undefined,
+      targetEventId: nextVisibility === 'Committee Only' ? effEventId : undefined,
+      targetUids: nextVisibility === 'Private' ? [docItem.uploadedByUid] : undefined,
+    });
+
+    return {
+      ...docItem,
+      title: cleanTitle,
+      description: cleanDescription,
+      folder: cleanFolder,
+      category: updates.category,
+      visibility: nextVisibility,
+      divisionId: canChangeScope ? cleanDivisionId : docItem.divisionId,
+      programId: canChangeScope ? cleanProgramId : docItem.programId,
+      eventId: canChangeScope ? cleanEventId : docItem.eventId,
+      version: nextVersion,
+      updatedByUid: actorUid,
+      updatedAt: new Date().toISOString(),
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -2482,13 +3575,111 @@ export async function deleteDocument(
   });
 }
 
+/* ---------- Role History Audit Log (Append-Only) ---------- */
+export async function appendRoleHistoryEntry(
+  orgId: string,
+  entry: {
+    targetUid: string;
+    targetName: string;
+    scope: RoleHistoryScope;
+    scopeId?: string;
+    scopeName?: string;
+    previousRole: string;
+    newRole: string;
+    note?: string;
+    actorUid: string;
+    actorName: string;
+  },
+): Promise<RoleHistoryEntry | null> {
+  if (!SAFE_ID_RE.test(orgId) || !SAFE_ID_RE.test(entry.targetUid) || !SAFE_ID_RE.test(entry.actorUid)) {
+    return null;
+  }
+  const entryId = makeId('rh');
+  const cleanScopeId = entry.scopeId && SAFE_ID_RE.test(entry.scopeId) ? entry.scopeId : undefined;
+  const cleanScopeName = entry.scopeName ? clamp(entry.scopeName, 120) : undefined;
+  const cleanNote = entry.note ? clamp(entry.note, 240) : undefined;
+  const payload = {
+    id: entryId,
+    organizationId: orgId,
+    targetUid: entry.targetUid,
+    targetName: clamp(entry.targetName || 'Member', 120) || 'Member',
+    scope: entry.scope,
+    ...(cleanScopeId ? { scopeId: cleanScopeId } : {}),
+    ...(cleanScopeName ? { scopeName: cleanScopeName } : {}),
+    previousRole: clamp(entry.previousRole || 'None', 80) || 'None',
+    newRole: clamp(entry.newRole || 'None', 80) || 'None',
+    ...(cleanNote ? { note: cleanNote } : {}),
+    actorUid: entry.actorUid,
+    actorName: clamp(entry.actorName || 'Admin', 120) || 'Admin',
+    createdAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'organizations', orgId, 'roleHistory', entryId), payload);
+    return {
+      id: entryId,
+      organizationId: orgId,
+      targetUid: entry.targetUid,
+      targetName: payload.targetName,
+      scope: entry.scope,
+      scopeId: cleanScopeId,
+      scopeName: cleanScopeName,
+      previousRole: payload.previousRole,
+      newRole: payload.newRole,
+      note: cleanNote,
+      actorUid: entry.actorUid,
+      actorName: payload.actorName,
+      createdAt: new Date().toISOString(),
+    };
+  } catch {
+    // Non-fatal: e.g., caller is non-core Division Coordinator or offline
+    return null;
+  }
+}
+
+export async function loadRoleHistory(
+  orgId: string,
+  currentUid: string,
+  currentRole: OrganizationRole,
+): Promise<RoleHistoryEntry[]> {
+  try {
+    const colRef = collection(db, 'organizations', orgId, 'roleHistory');
+    const q = isCoreOfficerRole(currentRole)
+      ? query(colRef, orderBy('createdAt', 'desc'), limit(50))
+      : query(colRef, where('targetUid', '==', currentUid), limit(30));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const r = d.data();
+        return {
+          id: d.id,
+          organizationId: orgId,
+          targetUid: String(r.targetUid ?? ''),
+          targetName: String(r.targetName ?? 'Member'),
+          scope: (r.scope as RoleHistoryScope) ?? 'organization',
+          scopeId: typeof r.scopeId === 'string' && r.scopeId ? r.scopeId : undefined,
+          scopeName: typeof r.scopeName === 'string' && r.scopeName ? r.scopeName : undefined,
+          previousRole: String(r.previousRole ?? ''),
+          newRole: String(r.newRole ?? ''),
+          note: typeof r.note === 'string' && r.note ? r.note : undefined,
+          actorUid: String(r.actorUid ?? ''),
+          actorName: String(r.actorName ?? 'Admin'),
+          createdAt: tsToIso(r.createdAt),
+        };
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch {
+    return [];
+  }
+}
+
 /* ---------- Member & Org Settings ---------- */
 export async function updateMemberRole(
   orgId: string,
   memberUid: string,
   nextRole: OrganizationRole,
   memberName?: string,
-): Promise<void> {
+  audit?: { previousRole?: string; actorUid: string; actorName: string },
+): Promise<RoleHistoryEntry | null> {
   const path = `organizations/${orgId}/members/${memberUid}`;
   try {
     const batch = writeBatch(db);
@@ -2501,6 +3692,19 @@ export async function updateMemberRole(
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
+
+    const historyEntry = audit
+      ? await appendRoleHistoryEntry(orgId, {
+          targetUid: memberUid,
+          targetName: memberName || 'Member',
+          scope: 'organization',
+          previousRole: audit.previousRole || 'Unknown',
+          newRole: nextRole,
+          actorUid: audit.actorUid,
+          actorName: audit.actorName,
+        })
+      : null;
+
     emitOrgNotification(orgId, {
       category: 'member',
       action: 'updated',
@@ -2510,6 +3714,47 @@ export async function updateMemberRole(
       audienceScope: 'direct',
       targetUids: [memberUid],
     });
+    return historyEntry;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateMemberStatus(
+  orgId: string,
+  memberUid: string,
+  nextStatus: 'Active' | 'Inactive',
+  memberName: string,
+  previousStatus: string,
+  actorInfo?: { uid: string; name: string },
+): Promise<RoleHistoryEntry | null> {
+  const path = `organizations/${orgId}/members/${memberUid}`;
+  try {
+    await updateDoc(doc(db, 'organizations', orgId, 'members', memberUid), {
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+    const historyEntry = actorInfo
+      ? await appendRoleHistoryEntry(orgId, {
+          targetUid: memberUid,
+          targetName: memberName,
+          scope: 'membership_status',
+          previousRole: previousStatus,
+          newRole: nextStatus,
+          actorUid: actorInfo.uid,
+          actorName: actorInfo.name,
+        })
+      : null;
+    emitOrgNotification(orgId, {
+      category: 'member',
+      action: 'status_changed',
+      title: clamp(memberName, 120) || 'Member',
+      detail: nextStatus,
+      targetRoute: 'members',
+      audienceScope: 'direct',
+      targetUids: [memberUid],
+    });
+    return historyEntry;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -2522,7 +3767,8 @@ export async function reassignMemberDivision(
   toDivisionId: string,
   toDivisionName: string,
   memberInfo: { fullName: string; initials: string },
-): Promise<void> {
+  audit?: { fromDivisionName?: string; actorUid: string; actorName: string },
+): Promise<RoleHistoryEntry | null> {
   const path = `organizations/${orgId}/members/${memberUid}`;
   try {
     await runTransaction(db, async (tx) => {
@@ -2582,6 +3828,20 @@ export async function reassignMemberDivision(
       }
     });
 
+    const historyEntry = audit
+      ? await appendRoleHistoryEntry(orgId, {
+          targetUid: memberUid,
+          targetName: memberInfo.fullName,
+          scope: 'division',
+          scopeId: toDivisionId,
+          scopeName: toDivisionName,
+          previousRole: audit.fromDivisionName || 'Unassigned',
+          newRole: `Member · ${toDivisionName}`,
+          actorUid: audit.actorUid,
+          actorName: audit.actorName,
+        })
+      : null;
+
     emitOrgNotification(orgId, {
       category: 'member',
       action: 'updated',
@@ -2592,6 +3852,7 @@ export async function reassignMemberDivision(
       audienceScope: 'direct',
       targetUids: [memberUid],
     });
+    return historyEntry;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -2602,6 +3863,8 @@ export async function removeOrgMember(
   memberUid: string,
   memberName: string,
   divisionIds: string[] = [],
+  eventIds: string[] = [],
+  actorInfo?: { uid: string; name: string; previousRole?: string },
 ): Promise<void> {
   const path = `organizations/${orgId}/members/${memberUid}`;
   try {
@@ -2609,10 +3872,40 @@ export async function removeOrgMember(
     for (const divId of uniqueDivIds) {
       await removeDivisionMember(orgId, divId, memberUid).catch(() => undefined);
     }
+    const uniqueEvtIds = Array.from(new Set(eventIds.filter((id) => SAFE_ID_RE.test(id))));
+    for (const evtId of uniqueEvtIds) {
+      await runTransaction(db, async (tx) => {
+        const cmRef = doc(db, 'organizations', orgId, 'events', evtId, 'committee', memberUid);
+        const evtRef = doc(db, 'organizations', orgId, 'events', evtId);
+        const [cmSnap, evtSnap] = await Promise.all([tx.get(cmRef), tx.get(evtRef)]);
+        if (!cmSnap.exists()) return;
+        tx.delete(cmRef);
+        if (evtSnap.exists()) {
+          const prevCount = Math.max(0, Number(evtSnap.data().committeeCount ?? 0));
+          tx.update(evtRef, {
+            committeeCount: Math.max(0, prevCount - 1),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }).catch(() => undefined);
+    }
+    // IMPORTANT: Only removes org membership pointer & org member record; NEVER deletes Firebase Auth or /users/{uid}.
     const batch = writeBatch(db);
     batch.delete(doc(db, 'organizations', orgId, 'members', memberUid));
     batch.delete(doc(db, 'users', memberUid, 'memberships', orgId));
     await batch.commit();
+
+    if (actorInfo) {
+      await appendRoleHistoryEntry(orgId, {
+        targetUid: memberUid,
+        targetName: memberName,
+        scope: 'membership_status',
+        previousRole: actorInfo.previousRole || 'Active Member',
+        newRole: 'Removed from organization',
+        actorUid: actorInfo.uid,
+        actorName: actorInfo.name,
+      });
+    }
 
     emitOrgNotification(orgId, {
       category: 'member',
@@ -2631,30 +3924,47 @@ export async function updateOrganizationSettings(
   orgId: string,
   updates: {
     name: string;
+    shortName?: string;
+    type?: string;
     period: string;
     description: string;
     contactEmail: string;
+    accentTone?: 'violet' | 'pink' | 'mint';
   },
   syncOptions?: { ownerUid?: string; inviteCode?: string },
 ): Promise<void> {
   const path = `organizations/${orgId}`;
   const cleanName = clamp(updates.name, 120);
   const cleanPeriod = clamp(updates.period, 40);
+  const cleanShortName = updates.shortName ? clamp(updates.shortName, 20) : undefined;
+  const cleanType = updates.type ? clamp(updates.type, 60) : undefined;
+  const cleanTone =
+    updates.accentTone === 'pink' || updates.accentTone === 'mint' || updates.accentTone === 'violet'
+      ? updates.accentTone
+      : undefined;
   try {
     const batch = writeBatch(db);
-    batch.update(doc(db, 'organizations', orgId), {
+    const orgPayload: Record<string, unknown> = {
       name: cleanName,
       period: cleanPeriod,
       description: clamp(updates.description, 600),
       contactEmail: clamp(updates.contactEmail, 200),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (cleanShortName) orgPayload.shortName = cleanShortName;
+    if (cleanType) orgPayload.type = cleanType;
+    if (cleanTone) orgPayload.accentTone = cleanTone;
+    batch.update(doc(db, 'organizations', orgId), orgPayload);
+
     if (syncOptions?.ownerUid && SAFE_ID_RE.test(syncOptions.ownerUid)) {
-      batch.update(doc(db, 'users', syncOptions.ownerUid, 'memberships', orgId), {
+      const memPayload: Record<string, unknown> = {
         orgName: cleanName,
         period: cleanPeriod,
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (cleanShortName) memPayload.shortName = cleanShortName;
+      if (cleanTone) memPayload.accentTone = cleanTone;
+      batch.update(doc(db, 'users', syncOptions.ownerUid, 'memberships', orgId), memPayload);
     }
     if (syncOptions?.inviteCode && SAFE_ID_RE.test(syncOptions.inviteCode)) {
       batch.update(doc(db, 'orgInvites', syncOptions.inviteCode), {
@@ -2674,6 +3984,85 @@ export async function updateOrganizationSettings(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function transferOrganizationOwnership(
+  orgId: string,
+  currentOwner: { uid: string; fullName: string },
+  targetMember: OrganizationMember,
+): Promise<void> {
+  const path = `organizations/${orgId}`;
+  if (targetMember.id === currentOwner.uid) {
+    throw new Error('Cannot transfer ownership to yourself.');
+  }
+  if (targetMember.status !== 'Active') {
+    throw new Error('Ownership can only be transferred to an active member.');
+  }
+  try {
+    const batch = writeBatch(db);
+    // Outgoing owner is still isOrgOwner(orgId) during pre-commit rule evaluation
+    batch.update(doc(db, 'organizations', orgId), {
+      ownerUid: targetMember.id,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'organizations', orgId, 'members', targetMember.id), {
+      organizationRole: 'Organization Owner',
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', targetMember.id, 'memberships', orgId), {
+      role: 'Organization Owner',
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'organizations', orgId, 'members', currentOwner.uid), {
+      organizationRole: 'Vice Chair',
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', currentOwner.uid, 'memberships', orgId), {
+      role: 'Vice Chair',
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    // Best-effort audit & notification (note: outgoing owner is now Vice Chair, which is still Core Officer)
+    await appendRoleHistoryEntry(orgId, {
+      targetUid: targetMember.id,
+      targetName: targetMember.fullName,
+      scope: 'ownership',
+      previousRole: targetMember.organizationRole,
+      newRole: 'Organization Owner',
+      note: `Transferred from ${currentOwner.fullName}`,
+      actorUid: currentOwner.uid,
+      actorName: currentOwner.fullName,
+    });
+    emitOrgNotification(orgId, {
+      category: 'organization',
+      action: 'updated',
+      title: 'Ownership Transferred',
+      detail: `${targetMember.fullName} is now Organization Owner`,
+      targetRoute: 'settings',
+      audienceScope: 'org',
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteOrganizationWorkspace(
+  orgId: string,
+  options: { inviteCode?: string; ownerUid?: string } = {},
+): Promise<void> {
+  const path = `organizations/${orgId}`;
+  try {
+    if (options.inviteCode && SAFE_ID_RE.test(options.inviteCode)) {
+      await deleteDoc(doc(db, 'orgInvites', options.inviteCode)).catch(() => undefined);
+    }
+    if (options.ownerUid && SAFE_ID_RE.test(options.ownerUid)) {
+      await deleteDoc(doc(db, 'users', options.ownerUid, 'memberships', orgId)).catch(() => undefined);
+    }
+    await deleteDoc(doc(db, 'organizations', orgId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -3151,6 +4540,183 @@ export async function removeDivisionMember(
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function addMemberToDivision(
+  orgId: string,
+  divisionId: string,
+  member: Pick<OrganizationMember, 'id' | 'fullName' | 'initials'>,
+  divisionRole: DivisionRole = 'Division Member',
+  actorInfo?: { uid: string; name: string },
+  divisionName?: string,
+): Promise<{ added: boolean; memberCount: number }> {
+  const path = `organizations/${orgId}/divisions/${divisionId}/members/${member.id}`;
+  const divRef = doc(db, 'organizations', orgId, 'divisions', divisionId);
+  const memberRef = doc(db, 'organizations', orgId, 'divisions', divisionId, 'members', member.id);
+  try {
+    const result = await runTransaction(db, async (tx) => {
+      const [divSnap, existingSnap] = await Promise.all([tx.get(divRef), tx.get(memberRef)]);
+      const currentCount = divSnap.exists() ? Math.max(0, Number(divSnap.data().memberCount ?? 0)) : 0;
+      if (existingSnap.exists()) {
+        return { added: false, memberCount: currentCount };
+      }
+      tx.set(memberRef, {
+        uid: member.id,
+        organizationId: orgId,
+        divisionId,
+        fullName: clamp(member.fullName, 120) || 'Member',
+        initials: clamp(member.initials, 4) || 'M',
+        divisionRole,
+        joinedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      const nextCount = currentCount + 1;
+      if (divSnap.exists()) {
+        tx.update(divRef, {
+          memberCount: nextCount,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return { added: true, memberCount: nextCount };
+    });
+
+    if (result.added) {
+      if (actorInfo) {
+        await appendRoleHistoryEntry(orgId, {
+          targetUid: member.id,
+          targetName: member.fullName,
+          scope: 'division',
+          scopeId: divisionId,
+          scopeName: divisionName,
+          previousRole: 'Not a member',
+          newRole: divisionRole,
+          actorUid: actorInfo.uid,
+          actorName: actorInfo.name,
+        });
+      }
+      emitOrgNotification(orgId, {
+        category: 'division',
+        action: 'joined',
+        title: clamp(member.fullName, 120) || 'Member',
+        detail: divisionName,
+        targetRoute: 'divisions',
+        targetId: divisionId,
+        audienceScope: 'division',
+        targetDivisionId: divisionId,
+      });
+    }
+    return result;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function assignDivisionHead(
+  orgId: string,
+  division: Pick<Division, 'id' | 'name' | 'coordinatorUid' | 'coordinatorName'>,
+  newHeadMember: Pick<OrganizationMember, 'id' | 'fullName' | 'initials'>,
+  existingMembers: DivisionMember[],
+  actorInfo?: { uid: string; name: string },
+): Promise<{ demotedUids: string[]; addedNewMember: boolean; memberCountDelta: number }> {
+  const path = `organizations/${orgId}/divisions/${division.id}`;
+  const divRef = doc(db, 'organizations', orgId, 'divisions', division.id);
+  const targetMemberRef = doc(db, 'organizations', orgId, 'divisions', division.id, 'members', newHeadMember.id);
+  const previousHeadUids = existingMembers
+    .filter((m) => m.divisionRole === 'Division Coordinator' && m.uid !== newHeadMember.id)
+    .map((m) => m.uid);
+  const alreadyInDivision = existingMembers.some((m) => m.uid === newHeadMember.id);
+
+  try {
+    const outcome = await runTransaction(db, async (tx) => {
+      const [divSnap, targetSnap] = await Promise.all([tx.get(divRef), tx.get(targetMemberRef)]);
+      const prevMemberSnaps = await Promise.all(
+        previousHeadUids.map((uid) =>
+          tx.get(doc(db, 'organizations', orgId, 'divisions', division.id, 'members', uid)),
+        ),
+      );
+
+      const currentCount = divSnap.exists() ? Math.max(0, Number(divSnap.data().memberCount ?? 0)) : 0;
+      const addedNewMember = !targetSnap.exists();
+      const demotedUids: string[] = [];
+
+      // Strictly ONE primary division head: demote all previous coordinators
+      prevMemberSnaps.forEach((snap, idx) => {
+        if (snap.exists()) {
+          const prevUid = previousHeadUids[idx];
+          demotedUids.push(prevUid);
+          tx.update(snap.ref, {
+            divisionRole: 'Division Member',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+
+      if (targetSnap.exists()) {
+        tx.update(targetMemberRef, {
+          divisionRole: 'Division Coordinator',
+          fullName: clamp(newHeadMember.fullName, 120) || 'Coordinator',
+          initials: clamp(newHeadMember.initials, 4) || 'CO',
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.set(targetMemberRef, {
+          uid: newHeadMember.id,
+          organizationId: orgId,
+          divisionId: division.id,
+          fullName: clamp(newHeadMember.fullName, 120) || 'Coordinator',
+          initials: clamp(newHeadMember.initials, 4) || 'CO',
+          divisionRole: 'Division Coordinator',
+          joinedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (divSnap.exists()) {
+        tx.update(divRef, {
+          coordinatorUid: newHeadMember.id,
+          coordinatorName: clamp(newHeadMember.fullName, 120) || 'Coordinator',
+          ...(addedNewMember ? { memberCount: currentCount + 1 } : {}),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      return {
+        demotedUids,
+        addedNewMember,
+        memberCountDelta: addedNewMember ? 1 : 0,
+      };
+    });
+
+    if (actorInfo) {
+      await appendRoleHistoryEntry(orgId, {
+        targetUid: newHeadMember.id,
+        targetName: newHeadMember.fullName,
+        scope: 'division',
+        scopeId: division.id,
+        scopeName: division.name,
+        previousRole: alreadyInDivision ? 'Division Member' : 'Not a member',
+        newRole: 'Division Coordinator',
+        note: division.coordinatorName ? `Replaced ${division.coordinatorName}` : 'Assigned as primary head',
+        actorUid: actorInfo.uid,
+        actorName: actorInfo.name,
+      });
+    }
+
+    emitOrgNotification(orgId, {
+      category: 'division',
+      action: 'updated',
+      title: clamp(division.name, 120) || 'Division',
+      detail: `${newHeadMember.fullName} · Division Coordinator`,
+      targetRoute: 'divisions',
+      targetId: division.id,
+      audienceScope: 'division',
+      targetDivisionId: division.id,
+    });
+
+    return outcome;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 

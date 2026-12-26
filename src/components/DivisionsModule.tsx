@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRightLeft,
   Check,
   Copy,
+  Crown,
   ExternalLink,
+  FileText,
+  FolderKanban,
   KeyRound,
   Layers,
   Lock,
@@ -15,6 +19,7 @@ import {
   ShieldCheck,
   Trash2,
   Unlock,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -31,8 +36,14 @@ import { useFirebase } from '../context/FirebaseContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../context/ToastContext';
 import { extractMentionedNames } from '../services/notificationService';
+import {
+  enforceSingleDivisionHead,
+  getDivisionResponsibilities,
+} from '../lib/adminHelpers';
 import { computeDivisionDependencies, matchesTaskDivision } from '../lib/dateAndRelations';
 import {
+  addMemberToDivision,
+  assignDivisionHead,
   createDivision,
   createDivisionNote,
   deleteDivision,
@@ -41,11 +52,11 @@ import {
   joinDivisionByCode,
   leaveDivision,
   loadDivisionWorkspace,
+  reassignMemberDivision,
   removeDivisionMember,
   setOrRotateDivisionCode,
   toggleDivisionNotePin,
   updateDivision,
-  updateDivisionMemberRole,
 } from '../services/campusService';
 import {
   isManagerRole,
@@ -53,8 +64,10 @@ import {
   type Division,
   type DivisionMember,
   type DivisionNote,
-  type DivisionRole,
+  type DocumentItem,
   type Organization,
+  type OrganizationMember,
+  type Program,
   type TaskItem,
 } from '../types/campus';
 
@@ -91,18 +104,26 @@ export interface DivisionsViewProps {
   organization: Organization;
   divisions: Division[];
   tasks: TaskItem[];
+  orgMembers?: OrganizationMember[];
+  programs?: Program[];
+  documents?: DocumentItem[];
   selectedDivisionId: string | null;
   onSelectDivision: (id: string | null) => void;
   onDivisionsChange: (next: Division[]) => void;
+  onMembersChange?: (next: OrganizationMember[]) => void;
 }
 
 export function DivisionsView({
   organization,
   divisions,
   tasks,
+  orgMembers = [],
+  programs = [],
+  documents = [],
   selectedDivisionId,
   onSelectDivision,
   onDivisionsChange,
+  onMembersChange,
 }: DivisionsViewProps) {
   const { user, profile } = useFirebase();
   const { dict, language, translateRole, translateStatus } = useLanguage();
@@ -116,11 +137,24 @@ export function DivisionsView({
   const [editingDivision, setEditingDivision] = useState<Division | null>(null);
   const [formName, setFormName] = useState('');
   const [formDesc, setFormDesc] = useState('');
+  const [formCoordinatorUid, setFormCoordinatorUid] = useState('');
   const [formCoordinator, setFormCoordinator] = useState('');
   const [formTone, setFormTone] = useState<AccentTone>('violet');
   const [formCustomCode, setFormCustomCode] = useState('');
   const [formBusy, setFormBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Add existing org member modal state
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [addMemberUid, setAddMemberUid] = useState('');
+  const [addMemberBusy, setAddMemberBusy] = useState(false);
+  const [addMemberError, setAddMemberError] = useState<string | null>(null);
+
+  // Reassign member to another division modal state
+  const [reassignTarget, setReassignTarget] = useState<DivisionMember | null>(null);
+  const [reassignDestId, setReassignDestId] = useState('');
+  const [reassignBusy, setReassignBusy] = useState(false);
+  const [reassignError, setReassignError] = useState<string | null>(null);
 
   // Verification code modal for locked divisions
   const [unlockTarget, setUnlockTarget] = useState<Division | null>(null);
@@ -227,6 +261,7 @@ export function DivisionsView({
     setEditingDivision(null);
     setFormName('');
     setFormDesc('');
+    setFormCoordinatorUid(user?.uid || '');
     setFormCoordinator(profile?.fullName || '');
     setFormTone('violet');
     setFormCustomCode('');
@@ -238,7 +273,11 @@ export function DivisionsView({
     setEditingDivision(div);
     setFormName(div.name);
     setFormDesc(div.description);
-    setFormCoordinator(div.coordinatorName);
+    const matchedHead =
+      orgMembers.find((m) => div.coordinatorUid && m.id === div.coordinatorUid) ??
+      orgMembers.find((m) => m.fullName.trim().toLowerCase() === div.coordinatorName.trim().toLowerCase());
+    setFormCoordinatorUid(matchedHead?.id ?? div.coordinatorUid ?? '');
+    setFormCoordinator(matchedHead?.fullName ?? div.coordinatorName);
     setFormTone(div.accentTone);
     setFormCustomCode('');
     setFormError(null);
@@ -253,15 +292,46 @@ export function DivisionsView({
       setFormError(isId ? 'Masukkan nama divisi.' : 'Enter a division name.');
       return;
     }
+    const chosenHeadMember = formCoordinatorUid
+      ? orgMembers.find((m) => m.id === formCoordinatorUid)
+      : undefined;
+    const finalCoordName = (chosenHeadMember?.fullName || formCoordinator || profile.fullName || 'Coordinator').trim();
     setFormBusy(true);
     try {
       if (editingDivision) {
         await updateDivision(organization.id, editingDivision.id, {
           name: formName,
           description: formDesc,
-          coordinatorName: formCoordinator,
+          coordinatorUid: chosenHeadMember?.id ?? editingDivision.coordinatorUid,
+          coordinatorName: finalCoordName,
           accentTone: formTone,
         });
+        let addedCount = 0;
+        if (
+          isOrgOwner &&
+          chosenHeadMember &&
+          chosenHeadMember.id !== editingDivision.coordinatorUid
+        ) {
+          const headResult = await assignDivisionHead(
+            organization.id,
+            editingDivision,
+            chosenHeadMember,
+            selectedDivision?.id === editingDivision.id ? wsMembers : [],
+            { uid: user.uid, name: profile.fullName },
+          );
+          addedCount = headResult.memberCountDelta;
+          if (selectedDivision?.id === editingDivision.id) {
+            setWsMembers((prev) =>
+              enforceSingleDivisionHead(prev, chosenHeadMember.id, {
+                uid: chosenHeadMember.id,
+                organizationId: organization.id,
+                divisionId: editingDivision.id,
+                fullName: chosenHeadMember.fullName,
+                initials: chosenHeadMember.initials,
+              }).updatedMembers,
+            );
+          }
+        }
         onDivisionsChange(
           divisions.map((d) =>
             d.id === editingDivision.id
@@ -269,8 +339,10 @@ export function DivisionsView({
                   ...d,
                   name: formName.trim().slice(0, 80),
                   description: formDesc.trim().slice(0, 400),
-                  coordinatorName: (formCoordinator.trim() || d.coordinatorName).slice(0, 120),
+                  coordinatorUid: chosenHeadMember?.id ?? d.coordinatorUid,
+                  coordinatorName: finalCoordName.slice(0, 120),
                   accentTone: formTone,
+                  memberCount: d.memberCount + addedCount,
                 }
               : d,
           ),
@@ -281,21 +353,55 @@ export function DivisionsView({
             ? `"${formName.trim()}" berhasil diperbarui.`
             : `Updated "${formName.trim()}".`,
         );
+        toast.success(isId ? 'Divisi diperbarui' : 'Division updated', formName.trim());
       } else {
         const result = await createDivision(organization.id, user, profile, {
           name: formName,
           description: formDesc,
-          coordinatorName: formCoordinator,
+          coordinatorName: finalCoordName,
           accentTone: formTone,
           joinCode: formCustomCode.trim() || undefined,
         });
-        onDivisionsChange([...divisions, result.division]);
+        let createdDiv: Division = result.division;
+        if (isOrgOwner && chosenHeadMember && chosenHeadMember.id !== user.uid) {
+          const headOutcome = await assignDivisionHead(
+            organization.id,
+            result.division,
+            chosenHeadMember,
+            [
+              {
+                uid: user.uid,
+                organizationId: organization.id,
+                divisionId: result.division.id,
+                fullName: profile.fullName,
+                initials: profile.initials,
+                divisionRole: 'Division Coordinator',
+                joinedAt: new Date().toISOString(),
+              },
+            ],
+            { uid: user.uid, name: profile.fullName },
+          );
+          createdDiv = {
+            ...createdDiv,
+            coordinatorUid: chosenHeadMember.id,
+            coordinatorName: chosenHeadMember.fullName,
+            memberCount: createdDiv.memberCount + headOutcome.memberCountDelta,
+            currentUserDivisionRole: 'Division Member',
+          };
+        } else {
+          createdDiv = {
+            ...createdDiv,
+            coordinatorUid: user.uid,
+          };
+        }
+        onDivisionsChange([...divisions, createdDiv]);
         setShowEditor(false);
         setOverviewNotice(
           isId
-            ? `Berhasil membuat "${result.division.name}". Kode verifikasi: ${result.joinCode} — bagikan hanya kepada anggota divisi ini.`
-            : `Created "${result.division.name}". Verification code: ${result.joinCode} — share it only with members of this division.`,
+            ? `Berhasil membuat "${createdDiv.name}". Kode verifikasi: ${result.joinCode} — bagikan hanya kepada anggota divisi ini.`
+            : `Created "${createdDiv.name}". Verification code: ${result.joinCode} — share it only with members of this division.`,
         );
+        toast.success(isId ? 'Divisi dibuat' : 'Division created', createdDiv.name);
       }
     } catch (err) {
       setFormError(
@@ -538,21 +644,151 @@ export function DivisionsView({
     }
   };
 
-  const handleMemberRoleChange = async (member: DivisionMember, nextRole: DivisionRole) => {
-    if (!selectedDivision) return;
+  const handleSetPrimaryHead = async (member: DivisionMember) => {
+    if (!selectedDivision || !user || !profile || !isOrgOwner) return;
+    setWsError(null);
     try {
-      await updateDivisionMemberRole(organization.id, selectedDivision.id, member.uid, nextRole);
-      setWsMembers((prev) =>
-        prev.map((m) => (m.uid === member.uid ? { ...m, divisionRole: nextRole } : m)),
+      const targetOrgMember = orgMembers.find((m) => m.id === member.uid) ?? {
+        id: member.uid,
+        fullName: member.fullName,
+        initials: member.initials,
+      };
+      const outcome = await assignDivisionHead(
+        organization.id,
+        selectedDivision,
+        targetOrgMember,
+        wsMembers,
+        { uid: user.uid, name: profile.fullName },
+      );
+      setWsMembers((prev) => enforceSingleDivisionHead(prev, member.uid).updatedMembers);
+      onDivisionsChange(
+        divisions.map((d) =>
+          d.id === selectedDivision.id
+            ? {
+                ...d,
+                coordinatorUid: member.uid,
+                coordinatorName: member.fullName,
+                memberCount: d.memberCount + outcome.memberCountDelta,
+                currentUserDivisionRole:
+                  user.uid === member.uid
+                    ? 'Division Coordinator'
+                    : d.currentUserDivisionRole === 'Division Coordinator'
+                    ? 'Division Member'
+                    : d.currentUserDivisionRole,
+              }
+            : d,
+        ),
+      );
+      toast.success(
+        isId ? 'Ketua divisi diperbarui' : 'Primary division head updated',
+        `${member.fullName} → ${selectedDivision.name}`,
       );
     } catch (err) {
       setWsError(
         formatReadableError(
           err,
-          isId ? 'Gagal memperbarui peran anggota.' : 'Unable to update member role.',
+          isId ? 'Gagal menetapkan ketua divisi.' : 'Unable to assign primary division head.',
           isId,
         ),
       );
+    }
+  };
+
+  const handleAddExistingMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedDivision || !user || !profile) return;
+    const candidate = orgMembers.find((m) => m.id === addMemberUid);
+    if (!candidate) {
+      setAddMemberError(isId ? 'Pilih anggota organisasi terlebih dahulu.' : 'Select an organization member first.');
+      return;
+    }
+    setAddMemberBusy(true);
+    setAddMemberError(null);
+    try {
+      const result = await addMemberToDivision(
+        organization.id,
+        selectedDivision.id,
+        candidate,
+        'Division Member',
+        isOrgOwner || canManageOrgDivisions ? { uid: user.uid, name: profile.fullName } : undefined,
+        selectedDivision.name,
+      );
+      if (result.added) {
+        setWsMembers((prev) => [
+          ...prev,
+          {
+            uid: candidate.id,
+            organizationId: organization.id,
+            divisionId: selectedDivision.id,
+            fullName: candidate.fullName,
+            initials: candidate.initials,
+            divisionRole: 'Division Member',
+            joinedAt: new Date().toISOString(),
+          },
+        ]);
+        onDivisionsChange(
+          divisions.map((d) =>
+            d.id === selectedDivision.id ? { ...d, memberCount: result.memberCount } : d,
+          ),
+        );
+        toast.success(isId ? 'Anggota ditambahkan' : 'Member added', `${candidate.fullName} → ${selectedDivision.name}`);
+      }
+      setShowAddMember(false);
+      setAddMemberUid('');
+    } catch (err) {
+      setAddMemberError(
+        formatReadableError(err, isId ? 'Gagal menambahkan anggota.' : 'Unable to add member.', isId),
+      );
+    } finally {
+      setAddMemberBusy(false);
+    }
+  };
+
+  const handleReassignSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedDivision || !reassignTarget || !user || !profile) return;
+    const destDiv = divisions.find((d) => d.id === reassignDestId);
+    if (!destDiv || destDiv.id === selectedDivision.id) {
+      setReassignError(isId ? 'Pilih divisi tujuan yang berbeda.' : 'Select a different target division.');
+      return;
+    }
+    setReassignBusy(true);
+    setReassignError(null);
+    try {
+      await reassignMemberDivision(
+        organization.id,
+        reassignTarget.uid,
+        selectedDivision.id,
+        destDiv.id,
+        destDiv.name,
+        { fullName: reassignTarget.fullName, initials: reassignTarget.initials },
+        { fromDivisionName: selectedDivision.name, actorUid: user.uid, actorName: profile.fullName },
+      );
+      setWsMembers((prev) => prev.filter((m) => m.uid !== reassignTarget.uid));
+      onDivisionsChange(
+        divisions.map((d) => {
+          if (d.id === selectedDivision.id) return { ...d, memberCount: Math.max(0, d.memberCount - 1) };
+          if (d.id === destDiv.id) return { ...d, memberCount: d.memberCount + 1 };
+          return d;
+        }),
+      );
+      if (onMembersChange && orgMembers.length > 0) {
+        onMembersChange(
+          orgMembers.map((m) => (m.id === reassignTarget.uid ? { ...m, divisionName: destDiv.name } : m)),
+        );
+      }
+      toast.success(
+        isId ? 'Anggota dipindahkan' : 'Member reassigned',
+        `${reassignTarget.fullName} → ${destDiv.name}`,
+      );
+      setReassignTarget(null);
+      setReassignDestId('');
+    } catch (err) {
+      setReassignError(
+        formatReadableError(err, isId ? 'Gagal memindahkan anggota.' : 'Unable to reassign member.', isId),
+      );
+    } finally {
+      setReassignBusy(false);
     }
   };
 
@@ -568,6 +804,7 @@ export function DivisionsView({
             : d,
         ),
       );
+      toast.success(isId ? 'Anggota dikeluarkan dari divisi' : 'Member removed from division', member.fullName);
     } catch (err) {
       setWsError(
         formatReadableError(err, isId ? 'Gagal menghapus anggota.' : 'Unable to remove member.', isId),
@@ -641,12 +878,31 @@ export function DivisionsView({
             onChange={(e) => setFormDesc(e.target.value)}
           />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Input
-              label={isId ? 'Nama Koordinator' : 'Coordinator Name'}
-              placeholder={isId ? 'mis. Nadia Putri' : 'e.g. Nadia Putri'}
-              value={formCoordinator}
-              onChange={(e) => setFormCoordinator(e.target.value)}
-            />
+            {orgMembers.length > 0 ? (
+              <Select
+                label={isId ? 'Ketua Divisi Utama' : 'Primary Division Head'}
+                value={formCoordinatorUid}
+                onChange={(e) => {
+                  const uid = e.target.value;
+                  setFormCoordinatorUid(uid);
+                  const found = orgMembers.find((m) => m.id === uid);
+                  if (found) setFormCoordinator(found.fullName);
+                }}
+                options={[
+                  { value: '', label: isId ? '— Pilih anggota —' : '— Select member —' },
+                  ...orgMembers
+                    .filter((m) => m.status === 'Active' || m.id === formCoordinatorUid)
+                    .map((m) => ({ value: m.id, label: m.fullName })),
+                ]}
+              />
+            ) : (
+              <Input
+                label={isId ? 'Nama Koordinator' : 'Coordinator Name'}
+                placeholder={isId ? 'mis. Nadia Putri' : 'e.g. Nadia Putri'}
+                value={formCoordinator}
+                onChange={(e) => setFormCoordinator(e.target.value)}
+              />
+            )}
             <Select
               label={dict.settings.accentTone}
               value={formTone}
@@ -1139,10 +1395,10 @@ export function DivisionsView({
                             href={note.resourceUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] px-2.5 py-1.5 font-mono text-xs text-[var(--brand-primary)] hover:border-[var(--border-strong)]"
+                            className="inline-flex max-w-full items-center gap-1.5 rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] px-2.5 py-1.5 font-mono text-xs text-[var(--brand-primary)] hover:border-[var(--border-strong)]"
                           >
                             <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                            <span className="truncate max-w-[300px]">{note.resourceUrl}</span>
+                            <span className="truncate">{note.resourceUrl}</span>
                           </a>
                         ) : null}
                       </Card>
@@ -1152,21 +1408,39 @@ export function DivisionsView({
               </div>
             </div>
 
-            {/* Right Rail: Division Member Roster & Tasks */}
+            {/* Right Rail: Division Member Roster & Responsibilities */}
             <div className="lg:col-span-4 space-y-5">
               <Card variant="default" padding="md" className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-display text-base font-bold">
-                    {isId ? 'Anggota Terverifikasi' : 'Verified Members'}
-                  </h2>
-                  <span className="font-mono text-xs text-[var(--text-muted)]">
-                    {wsMembers.length}
-                  </span>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-base font-bold">
+                      {isId ? 'Anggota Terverifikasi' : 'Verified Members'}
+                    </h2>
+                    <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                      {wsMembers.length} {isId ? 'anggota · 1 ketua utama' : 'members · 1 primary head'}
+                    </span>
+                  </div>
+                  {(isOrgOwner || isDivLead) && orgMembers.length > 0 ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setAddMemberUid('');
+                        setAddMemberError(null);
+                        setShowAddMember(true);
+                      }}
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      {isId ? 'Tambah' : 'Add'}
+                    </Button>
+                  ) : null}
                 </div>
                 <div className="space-y-2.5">
                   {wsMembers.map((member) => {
-                    const canManageMember =
-                      (isOrgOwner || isDivLead) && member.uid !== user?.uid;
+                    const isPrimaryHead =
+                      member.divisionRole === 'Division Coordinator' ||
+                      (selectedDivision.coordinatorUid && selectedDivision.coordinatorUid === member.uid);
+                    const canRemoveMember = (isOrgOwner || isDivLead) && member.uid !== user?.uid;
                     return (
                       <div
                         key={member.uid}
@@ -1176,42 +1450,62 @@ export function DivisionsView({
                           name={member.fullName}
                           initials={member.initials}
                           size="sm"
-                          tone={member.divisionRole === 'Division Coordinator' ? 'violet' : 'mint'}
+                          tone={isPrimaryHead ? 'violet' : 'mint'}
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                            {member.fullName}
+                          <div className="flex items-center gap-1.5 truncate text-xs font-semibold text-[var(--text-primary)]">
+                            <span className="truncate">{member.fullName}</span>
+                            {isPrimaryHead ? (
+                              <Crown className="h-3 w-3 shrink-0 text-[#b77900] dark:text-[#ffef66]" />
+                            ) : null}
                           </div>
                           <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
-                            {translateRole(member.divisionRole)}
+                            {isPrimaryHead
+                              ? isId
+                                ? 'Ketua Divisi Utama'
+                                : 'Primary Division Head'
+                              : translateRole(member.divisionRole)}
                           </div>
                         </div>
-                        {canManageMember ? (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <select
-                              aria-label={
-                                isId
-                                  ? `Ubah peran untuk ${member.fullName}`
-                                  : `Change role for ${member.fullName}`
-                              }
-                              value={member.divisionRole}
-                              onChange={(e) =>
-                                void handleMemberRoleChange(
-                                  member,
-                                  e.target.value as DivisionRole,
-                                )
-                              }
-                              className="rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-1.5 py-1 font-mono text-[10px] text-[var(--text-primary)]"
-                            >
-                              <option value="Division Member">
-                                {isId ? 'Anggota' : 'Member'}
-                              </option>
-                              <option value="Division Coordinator">
-                                {isId ? 'Ketua' : 'Lead'}
-                              </option>
-                            </select>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isOrgOwner && !isPrimaryHead ? (
                             <button
                               type="button"
+                              title={isId ? 'Jadikan Ketua Utama' : 'Set as Primary Head'}
+                              aria-label={
+                                isId
+                                  ? `Jadikan ${member.fullName} ketua utama`
+                                  : `Set ${member.fullName} as primary head`
+                              }
+                              onClick={() => void handleSetPrimaryHead(member)}
+                              className="flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[#b77900] dark:hover:text-[#ffef66] cursor-pointer"
+                            >
+                              <Crown className="h-3 w-3" />
+                            </button>
+                          ) : null}
+                          {isOrgOwner && divisions.length > 1 ? (
+                            <button
+                              type="button"
+                              title={isId ? 'Pindahkan ke Divisi Lain' : 'Reassign to Another Division'}
+                              aria-label={
+                                isId
+                                  ? `Pindahkan ${member.fullName}`
+                                  : `Reassign ${member.fullName}`
+                              }
+                              onClick={() => {
+                                setReassignTarget(member);
+                                setReassignDestId(divisions.find((d) => d.id !== selectedDivision.id)?.id ?? '');
+                                setReassignError(null);
+                              }}
+                              className="flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] cursor-pointer"
+                            >
+                              <ArrowRightLeft className="h-3 w-3" />
+                            </button>
+                          ) : null}
+                          {canRemoveMember ? (
+                            <button
+                              type="button"
+                              title={isId ? 'Keluarkan dari Divisi' : 'Remove from Division'}
                               aria-label={
                                 isId ? `Hapus ${member.fullName}` : `Remove ${member.fullName}`
                               }
@@ -1223,52 +1517,202 @@ export function DivisionsView({
                             >
                               <Trash2 className="h-3 w-3" />
                             </button>
-                          </div>
-                        ) : null}
+                          ) : null}
+                        </div>
                       </div>
                     );
                   })}
                 </div>
               </Card>
 
-              <Card variant="default" padding="md" className="space-y-3">
-                <h2 className="font-display text-base font-bold">
-                  {isId ? 'Tugas Divisi Terkait' : 'Linked Division Tasks'} ({divisionTasks.length})
-                </h2>
-                <ProgressBar
-                  value={selectedDivision.completedTasks}
-                  max={Math.max(1, selectedDivision.totalTasks)}
-                  tone={selectedDivision.accentTone}
-                  label={isId ? 'Penyelesaian' : 'Completion'}
-                  showCount
-                />
-                {divisionTasks.length === 0 ? (
-                  <p className="text-xs text-[var(--text-muted)]">
-                    {isId
-                      ? `Tugaskan pekerjaan ke “${selectedDivision.name}” di Tugas Saya untuk melacak progres di sini.`
-                      : `Assign tasks to “${selectedDivision.name}” in My Tasks to track progress here.`}
-                  </p>
-                ) : (
-                  <ul className="space-y-2 pt-1">
-                    {divisionTasks.slice(0, 6).map((task) => (
-                      <li
-                        key={task.id}
-                        className="rounded-[8px] border border-[var(--border-subtle)] px-2.5 py-2 text-xs"
-                      >
-                        <div className="font-medium text-[var(--text-primary)] truncate">
-                          {task.title}
+              {(() => {
+                const resp = getDivisionResponsibilities(
+                  selectedDivision,
+                  programs,
+                  tasks,
+                  documents,
+                  divisions,
+                );
+                return (
+                  <Card variant="default" padding="md" className="space-y-3">
+                    <h2 className="font-display text-base font-bold">
+                      {isId ? 'Tanggung Jawab Divisi' : 'Division Responsibilities'}
+                    </h2>
+                    <ProgressBar
+                      value={selectedDivision.completedTasks}
+                      max={Math.max(1, selectedDivision.totalTasks)}
+                      tone={selectedDivision.accentTone}
+                      label={isId ? 'Penyelesaian Tugas' : 'Task Completion'}
+                      showCount
+                    />
+                    {resp.programs.length > 0 ? (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                          <FolderKanban className="h-3 w-3" />
+                          {isId ? 'Program Terkait' : 'Linked Programs'} ({resp.programs.length})
                         </div>
-                        <div className="font-mono text-[10px] text-[var(--text-muted)] mt-0.5">
-                          PIC: {task.picName} · {translateStatus(task.status)}
+                        <ul className="space-y-1">
+                          {resp.programs.slice(0, 4).map((p) => (
+                            <li key={p.id} className="truncate rounded-[6px] border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]">
+                              {p.name}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    <div className="space-y-1.5 pt-1">
+                      <div className="font-mono text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                        {isId ? 'Tugas Terkait' : 'Linked Tasks'} ({divisionTasks.length})
+                      </div>
+                      {divisionTasks.length === 0 ? (
+                        <p className="text-xs text-[var(--text-muted)]">
+                          {isId
+                            ? `Tugaskan pekerjaan ke “${selectedDivision.name}” di Tugas Saya untuk melacak progres di sini.`
+                            : `Assign tasks to “${selectedDivision.name}” in My Tasks to track progress here.`}
+                        </p>
+                      ) : (
+                        <ul className="space-y-2">
+                          {divisionTasks.slice(0, 6).map((task) => (
+                            <li
+                              key={task.id}
+                              className="rounded-[8px] border border-[var(--border-subtle)] px-2.5 py-2 text-xs"
+                            >
+                              <div className="font-medium text-[var(--text-primary)] truncate">
+                                {task.title}
+                              </div>
+                              <div className="font-mono text-[10px] text-[var(--text-muted)] mt-0.5">
+                                PIC: {task.picName} · {translateStatus(task.status)}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                    {resp.documents.length > 0 ? (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                          <FileText className="h-3 w-3" />
+                          {isId ? 'Dokumen Divisi' : 'Division Documents'} ({resp.documents.length})
                         </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Card>
+                        <ul className="space-y-1">
+                          {resp.documents.slice(0, 4).map((d) => (
+                            <li key={d.id} className="truncate rounded-[6px] border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]">
+                              {d.title}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </Card>
+                );
+              })()}
             </div>
           </div>
         </div>
+
+        {/* Add Existing Org Member Modal */}
+        {showAddMember ? (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#191720]/60 dark:bg-[#0b1020]/78 p-4 backdrop-blur-xs"
+            role="dialog"
+            aria-modal="true"
+            aria-label={isId ? 'Tambah anggota ke divisi' : 'Add member to division'}
+          >
+            <Card variant="default" padding="lg" className="w-full max-w-md space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-lg font-bold">
+                  {isId ? `Tambah ke ${selectedDivision.name}` : `Add to ${selectedDivision.name}`}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowAddMember(false)}
+                  aria-label={dict.common.close}
+                  className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[var(--border-default)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <form onSubmit={(e) => void handleAddExistingMember(e)} className="space-y-3.5">
+                <Select
+                  label={isId ? 'Pilih Anggota Organisasi' : 'Select Organization Member'}
+                  value={addMemberUid}
+                  onChange={(e) => setAddMemberUid(e.target.value)}
+                  options={[
+                    { value: '', label: isId ? '— Pilih anggota —' : '— Select member —' },
+                    ...orgMembers
+                      .filter((m) => m.status === 'Active' && !wsMembers.some((wm) => wm.uid === m.id))
+                      .map((m) => ({ value: m.id, label: `${m.fullName} (${translateRole(m.organizationRole)})` })),
+                  ]}
+                />
+                {addMemberError ? (
+                  <div role="alert" className="rounded-[8px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)] px-3 py-2 text-xs text-[var(--status-high-text)]">
+                    {addMemberError}
+                  </div>
+                ) : null}
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => setShowAddMember(false)}>
+                    {dict.common.cancel}
+                  </Button>
+                  <Button type="submit" variant="primary" size="sm" disabled={addMemberBusy || !addMemberUid}>
+                    {addMemberBusy ? dict.common.saving : isId ? 'Tambahkan' : 'Add Member'}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          </div>
+        ) : null}
+
+        {/* Reassign Member to Another Division Modal */}
+        {reassignTarget ? (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#191720]/60 dark:bg-[#0b1020]/78 p-4 backdrop-blur-xs"
+            role="dialog"
+            aria-modal="true"
+            aria-label={isId ? 'Pindahkan anggota' : 'Reassign member'}
+          >
+            <Card variant="default" padding="lg" className="w-full max-w-md space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-lg font-bold">
+                  {isId ? `Pindahkan ${reassignTarget.fullName}` : `Reassign ${reassignTarget.fullName}`}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setReassignTarget(null)}
+                  aria-label={dict.common.close}
+                  className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[var(--border-default)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <form onSubmit={(e) => void handleReassignSubmit(e)} className="space-y-3.5">
+                <Select
+                  label={isId ? 'Divisi Tujuan' : 'Target Division'}
+                  value={reassignDestId}
+                  onChange={(e) => setReassignDestId(e.target.value)}
+                  options={[
+                    { value: '', label: isId ? '— Pilih divisi tujuan —' : '— Select target division —' },
+                    ...divisions
+                      .filter((d) => d.id !== selectedDivision.id)
+                      .map((d) => ({ value: d.id, label: d.name })),
+                  ]}
+                />
+                {reassignError ? (
+                  <div role="alert" className="rounded-[8px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)] px-3 py-2 text-xs text-[var(--status-high-text)]">
+                    {reassignError}
+                  </div>
+                ) : null}
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => setReassignTarget(null)}>
+                    {dict.common.cancel}
+                  </Button>
+                  <Button type="submit" variant="primary" size="sm" disabled={reassignBusy || !reassignDestId}>
+                    {reassignBusy ? dict.common.saving : isId ? 'Pindahkan' : 'Reassign'}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          </div>
+        ) : null}
 
         {editorModal}
         {unlockModal}
@@ -1406,9 +1850,9 @@ export function DivisionsView({
                 >
                   <div>
                     <div className={`h-1.5 w-full ${meta.bar}`} aria-hidden="true" />
-                    <div className="p-5 sm:p-6 space-y-3">
+                    <div className="p-4 sm:p-6 space-y-2.5 sm:space-y-3">
                       <div className="flex items-start justify-between gap-2">
-                        <h2 className="font-display text-xl sm:text-[22px] font-bold leading-snug tracking-[-0.02em] text-[var(--text-primary)]">
+                        <h2 className="font-display text-lg sm:text-[22px] font-bold leading-snug tracking-[-0.02em] text-[var(--text-primary)]">
                           {div.name}
                         </h2>
                         {div.isCurrentUserMember ? (

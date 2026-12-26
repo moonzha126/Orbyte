@@ -443,7 +443,7 @@ export function LiquidGlassTabBar({
   const isDarkVariant = variant === 'dark';
 
   return (
-    <div className={`relative inline-flex w-full max-w-[450px] select-none ${className}`}>
+    <div className={`relative inline-flex w-full max-w-[400px] select-none ${className}`}>
       <div
         ref={barRef}
         role="tablist"

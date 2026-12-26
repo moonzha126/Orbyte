@@ -284,9 +284,9 @@ export function LandingPage({
         {/* 1. Hero Section — Cosmic Orbital Centerpiece */}
         <section
           id="orbit"
-          className="mx-auto max-w-[1280px] px-5 pt-14 pb-16 sm:px-8 sm:pt-20 sm:pb-24"
+          className="mx-auto max-w-[1280px] px-4 pt-11 pb-14 sm:px-8 sm:pt-20 sm:pb-24"
         >
-          <div className="orbyte-reveal mx-auto max-w-3xl text-center space-y-6">
+          <div className="orbyte-reveal mx-auto max-w-3xl text-center space-y-5 sm:space-y-6">
             <p className="text-xs sm:text-[13px] font-medium text-[#b9b2d4] tracking-[0.02em]">
               {isId
                 ? 'Ruang Kerja Orbyte · Divisi · Acara · Rapat AI'
@@ -295,9 +295,9 @@ export function LandingPage({
             </p>
 
             <h1
-              className="font-display font-semibold tracking-[-0.035em] leading-[1.04] text-white"
+              className="font-display font-semibold tracking-[-0.035em] leading-[1.06] text-white"
               style={{
-                fontSize: 'clamp(2.5rem, 5.4vw, 4.4rem)',
+                fontSize: 'clamp(2.15rem, 5.4vw, 4.4rem)',
                 textWrap: 'balance',
               }}
             >
@@ -357,7 +357,7 @@ export function LandingPage({
         {/* 2. Interactive Workspace Showcase (Notion / Raycast / Framer feel) */}
         <section
           id="workspace"
-          className="cv-auto-section mx-auto max-w-[1160px] px-5 py-16 sm:px-8 sm:py-24"
+          className="cv-auto-section mx-auto max-w-[1160px] px-4 py-12 sm:px-8 sm:py-24"
         >
           <div className="mx-auto max-w-2xl text-center space-y-3 mb-10">
             <p className="text-xs font-medium text-[#a78bfa]">
@@ -414,7 +414,7 @@ export function LandingPage({
             </div>
 
             {/* Dynamic Preview Panel */}
-            <div className="p-5 sm:p-8 min-h-[330px] flex flex-col justify-center">
+            <div className="p-4 sm:p-8 min-h-[290px] sm:min-h-[330px] flex flex-col justify-center">
               {previewTab === 'divisions' ? (
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-center">
                   <div className="lg:col-span-6 space-y-3">
@@ -439,7 +439,7 @@ export function LandingPage({
                         : 'Divisions are isolated at the database rule level. Members enter their division verification code once to unlock internal rosters, meeting notes, and assigned files.'}
                     </p>
                     <form onSubmit={handleDemoUnlock} className="flex flex-wrap items-center gap-2.5 pt-1">
-                      <div className="relative flex-1 min-w-[180px] max-w-xs">
+                      <div className="relative flex-1 min-w-0 sm:min-w-[180px] max-w-xs">
                         <KeyRound
                           className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8c84ad]"
                           aria-hidden="true"
@@ -658,7 +658,7 @@ export function LandingPage({
         {/* 3. Asymmetric Bento Grid — Core Capabilities (Framer / Resend / Novu feel) */}
         <section
           id="capabilities"
-          className="cv-auto-section mx-auto max-w-[1160px] px-5 py-14 sm:px-8 sm:py-20"
+          className="cv-auto-section mx-auto max-w-[1160px] px-4 py-12 sm:px-8 sm:py-20"
         >
           <div className="max-w-xl space-y-2.5 mb-10">
             <p className="text-xs font-medium text-[#ffd447]">
@@ -673,7 +673,7 @@ export function LandingPage({
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             {/* Bento 1 (7 cols): Code-Gated Divisions */}
-            <article className="lg:col-span-7 flex flex-col justify-between gap-8 rounded-[22px] border border-[#a78bfa]/26 bg-gradient-to-br from-[#231942]/80 via-[#120d26]/92 to-[#0b0818] p-6 sm:p-8 overflow-hidden">
+            <article className="lg:col-span-7 flex flex-col justify-between gap-5 sm:gap-8 rounded-[18px] sm:rounded-[22px] border border-[#a78bfa]/26 bg-gradient-to-br from-[#231942]/80 via-[#120d26]/92 to-[#0b0818] p-5 sm:p-8 overflow-hidden">
               <div className="space-y-3 max-w-lg">
                 <p className="text-xs sm:text-[13px] font-medium text-[#c4b5fd]">
                   {isId ? 'Divisi Privat' : 'Private Divisions'}
@@ -720,7 +720,7 @@ export function LandingPage({
             </article>
 
             {/* Bento 2 (5 cols): Color-Coded Monthly Calendar */}
-            <article className="lg:col-span-5 flex flex-col justify-between gap-8 rounded-[22px] border border-[#f0abfc]/24 bg-gradient-to-br from-[#2d163c]/72 via-[#160d24]/92 to-[#0b0818] p-6 sm:p-8">
+            <article className="lg:col-span-5 flex flex-col justify-between gap-5 sm:gap-8 rounded-[18px] sm:rounded-[22px] border border-[#f0abfc]/24 bg-gradient-to-br from-[#2d163c]/72 via-[#160d24]/92 to-[#0b0818] p-5 sm:p-8">
               <div className="space-y-3">
                 <p className="text-xs sm:text-[13px] font-medium text-[#f5d0fe]">
                   {isId ? 'Ritme Jadwal' : 'Schedule Cadence'}
@@ -760,7 +760,7 @@ export function LandingPage({
             </article>
 
             {/* Bento 3 (5 cols): Shared File Drive */}
-            <article className="lg:col-span-5 flex flex-col justify-between gap-8 rounded-[22px] border border-[#5eead4]/24 bg-gradient-to-br from-[#103033]/72 via-[#0c1a24]/92 to-[#0b0818] p-6 sm:p-8">
+            <article className="lg:col-span-5 flex flex-col justify-between gap-5 sm:gap-8 rounded-[18px] sm:rounded-[22px] border border-[#5eead4]/24 bg-gradient-to-br from-[#103033]/72 via-[#0c1a24]/92 to-[#0b0818] p-5 sm:p-8">
               <div className="space-y-3">
                 <p className="text-xs sm:text-[13px] font-medium text-[#99f6e4]">
                   {isId ? 'Drive Terintegrasi' : 'Integrated Drive'}
@@ -791,7 +791,7 @@ export function LandingPage({
             </article>
 
             {/* Bento 4 (7 cols): Single-PIC Accountability & Multi-Role */}
-            <article className="lg:col-span-7 flex flex-col justify-between gap-8 rounded-[22px] border border-[#60a5fa]/24 bg-gradient-to-br from-[#132245]/76 via-[#10132a]/92 to-[#0b0818] p-6 sm:p-8">
+            <article className="lg:col-span-7 flex flex-col justify-between gap-5 sm:gap-8 rounded-[18px] sm:rounded-[22px] border border-[#60a5fa]/24 bg-gradient-to-br from-[#132245]/76 via-[#10132a]/92 to-[#0b0818] p-5 sm:p-8">
               <div className="space-y-3 max-w-lg">
                 <p className="text-xs sm:text-[13px] font-medium text-[#93c5fd]">
                   {isId ? 'Penyelarasan Peran' : 'Role Alignment'}
@@ -826,7 +826,7 @@ export function LandingPage({
             </article>
 
             {/* Bento 5 (12 cols): Orbyte AI Meeting Intelligence */}
-            <article className="lg:col-span-12 flex flex-col gap-6 rounded-[22px] border border-[#9b7bff]/32 bg-gradient-to-br from-[#231946]/85 via-[#131832]/92 to-[#0b1020] p-6 sm:p-8 lg:flex-row lg:items-center lg:justify-between">
+            <article className="lg:col-span-12 flex flex-col gap-5 sm:gap-6 rounded-[18px] sm:rounded-[22px] border border-[#9b7bff]/32 bg-gradient-to-br from-[#231946]/85 via-[#131832]/92 to-[#0b1020] p-5 sm:p-8 lg:flex-row lg:items-center lg:justify-between">
               <div className="space-y-3 max-w-2xl">
                 <p className="text-xs sm:text-[13px] font-medium text-[#43e6d1]">
                   {isId ? 'Orbyte AI Meeting Intelligence' : 'Orbyte AI Meeting Intelligence'}
@@ -873,7 +873,7 @@ export function LandingPage({
         {/* 4. Architecture & Reliability Strip (Cockroach Labs / DigitalOcean restraint) */}
         <section
           id="architecture"
-          className="cv-auto-section mx-auto max-w-[1160px] px-5 py-14 sm:px-8 sm:py-20"
+          className="cv-auto-section mx-auto max-w-[1160px] px-4 py-10 sm:px-8 sm:py-20"
         >
           <div className="border-y border-white/[0.09] py-12 grid grid-cols-1 gap-8 md:grid-cols-3 md:divide-x md:divide-white/[0.08]">
             <div className="space-y-2 md:pr-8">
@@ -912,9 +912,9 @@ export function LandingPage({
         {/* 5. Integrated Access / Sign-In Block */}
         <section
           id="access"
-          className="cv-auto-section mx-auto max-w-[1000px] px-5 pt-10 pb-24 sm:px-8 sm:pt-14 sm:pb-32"
+          className="cv-auto-section mx-auto max-w-[1000px] px-4 pt-8 pb-20 sm:px-8 sm:pt-14 sm:pb-32"
         >
-          <div className="relative overflow-hidden rounded-[26px] border border-white/[0.12] bg-gradient-to-b from-[#171133]/92 via-[#0d0920]/96 to-[#080514] p-7 sm:p-11 shadow-[0_32px_100px_-30px_rgba(109,40,217,0.5)]">
+          <div className="relative overflow-hidden rounded-[22px] sm:rounded-[26px] border border-white/[0.12] bg-gradient-to-b from-[#171133]/92 via-[#0d0920]/96 to-[#080514] p-5 sm:p-11 shadow-[0_32px_100px_-30px_rgba(109,40,217,0.5)]">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 h-64 w-[520px] rounded-full"

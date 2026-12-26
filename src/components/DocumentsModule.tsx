@@ -8,6 +8,8 @@ import {
   LayoutGrid,
   List,
   Lock,
+  Pencil,
+  RotateCcw,
   Trash2,
   Upload,
   X,
@@ -29,15 +31,18 @@ import {
 } from './ui/Table';
 import { useFirebase } from '../context/FirebaseContext';
 import { useLanguage } from '../context/LanguageContext';
+import { useToast } from '../context/ToastContext';
+import { canManageDocument, isCoreOrgRole, isOwnerOrgRole } from '../lib/adminHelpers';
 import {
   archiveDocument,
   deleteDocument,
   fetchDocumentBlob,
+  updateDocumentMetadata,
   uploadDocumentFile,
 } from '../services/campusService';
 import {
-  isManagerRole,
   type CampusEvent,
+  type Division,
   type DocumentCategory,
   type DocumentItem,
   type DocumentVisibility,
@@ -58,7 +63,9 @@ const CATEGORIES: DocumentCategory[] = [
 const VISIBILITIES: DocumentVisibility[] = [
   'All Members',
   'Coordinators & Core',
+  'Division',
   'Committee Only',
+  'Private',
 ];
 const ACCEPTED_FILES = '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp,.gif,.zip';
 
@@ -75,6 +82,7 @@ function isPreviewable(mimeType: string, fileType: string): boolean {
 export interface DocumentsModuleProps {
   documents: DocumentItem[];
   organization: Organization;
+  divisions?: Division[];
   programs: Program[];
   events: CampusEvent[];
   onDocumentsChange: (docs: DocumentItem[]) => void;
@@ -83,15 +91,18 @@ export interface DocumentsModuleProps {
 export function DocumentsModule({
   documents,
   organization,
+  divisions = [],
   programs,
   events,
   onDocumentsChange,
 }: DocumentsModuleProps) {
   const { user, profile, getIdToken } = useFirebase();
   const { dict, language, fmt, translateCategory, formatShortDate } = useLanguage();
+  const { toast } = useToast();
   const isId = language === 'id';
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
+  const [archiveFilter, setArchiveFilter] = useState<'active' | 'archived' | 'all'>('active');
   const [selectedFolder, setSelectedFolder] = useState('all');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
 
@@ -106,8 +117,24 @@ export function DocumentsModule({
   const [contextType, setContextType] = useState<TaskContextType>('organization');
   const [contextName, setContextName] = useState(organization.name);
   const [visibility, setVisibility] = useState<DocumentVisibility>('All Members');
+  const [selectedDivisionId, setSelectedDivisionId] = useState('');
+  const [selectedEventId, setSelectedEventId] = useState('');
   const [uploading, setUploading] = useState(false);
+
+  // Edit metadata modal state
+  const [editDoc, setEditDoc] = useState<DocumentItem | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editFolder, setEditFolder] = useState('General');
+  const [editCategory, setEditCategory] = useState<DocumentCategory>('Proposal');
+  const [editVisibility, setEditVisibility] = useState<DocumentVisibility>('All Members');
+  const [editDivisionId, setEditDivisionId] = useState('');
+  const [editEventId, setEditEventId] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<DocumentItem | null>(null);
+  const [confirmArchiveDoc, setConfirmArchiveDoc] = useState<DocumentItem | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -129,7 +156,34 @@ export function DocumentsModule({
     };
   }, [previewUrl]);
 
-  const canManageAll = isManagerRole(organization.currentUserRole);
+  const isOwner = isOwnerOrgRole(organization.currentUserRole);
+  const isCore = isCoreOrgRole(organization.currentUserRole);
+  const coordinatorDivisionIds = useMemo(
+    () =>
+      divisions
+        .filter((d) => d.currentUserDivisionRole === 'Division Coordinator' || d.coordinatorUid === user?.uid)
+        .map((d) => d.id),
+    [divisions, user?.uid],
+  );
+  const leaderEventIds = useMemo(
+    () =>
+      events
+        .filter((e) => e.currentUserEventRole === 'Event Leader' || e.eventLeaderUid === user?.uid)
+        .map((e) => e.id),
+    [events, user?.uid],
+  );
+
+  const canEditScopeOf = (docItem: DocumentItem) =>
+    isOwner || docItem.uploadedByUid === user?.uid || (isCore && docItem.visibility !== 'Private');
+
+  const canManageItem = (docItem: DocumentItem) =>
+    canManageDocument(
+      docItem,
+      user?.uid ?? '',
+      organization.currentUserRole,
+      coordinatorDivisionIds,
+      leaderEventIds,
+    );
 
   const folders = useMemo(() => {
     const set = new Set<string>(DEFAULT_FOLDERS);
@@ -139,9 +193,14 @@ export function DocumentsModule({
     return Array.from(set);
   }, [documents]);
 
+  const activeCount = useMemo(() => documents.filter((d) => !d.archivedAt).length, [documents]);
+  const archivedCount = useMemo(() => documents.filter((d) => Boolean(d.archivedAt)).length, [documents]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return documents.filter((docItem) => {
+      if (archiveFilter === 'active' && docItem.archivedAt) return false;
+      if (archiveFilter === 'archived' && !docItem.archivedAt) return false;
       const matchFolder = selectedFolder === 'all' || docItem.folder === selectedFolder;
       const matchCat = category === 'all' || docItem.category === category;
       const matchSearch =
@@ -153,7 +212,7 @@ export function DocumentsModule({
         docItem.folder.toLowerCase().includes(q);
       return matchFolder && matchCat && matchSearch;
     });
-  }, [documents, selectedFolder, category, search]);
+  }, [documents, archiveFilter, selectedFolder, category, search]);
 
   const resetUploadForm = () => {
     setSelectedFile(null);
@@ -164,6 +223,75 @@ export function DocumentsModule({
     setContextType('organization');
     setContextName(organization.name);
     setVisibility('All Members');
+    setSelectedDivisionId('');
+    setSelectedEventId('');
+  };
+
+  const openEditModal = (docItem: DocumentItem) => {
+    setEditDoc(docItem);
+    setEditTitle(docItem.title);
+    setEditDescription(docItem.description ?? '');
+    setEditFolder(docItem.folder);
+    setEditCategory(docItem.category);
+    setEditVisibility(docItem.visibility);
+    setEditDivisionId(docItem.divisionId ?? '');
+    setEditEventId(docItem.eventId ?? '');
+    setEditError(null);
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editDoc || !user) return;
+    if (!editTitle.trim()) {
+      setEditError(isId ? 'Judul dokumen wajib diisi.' : 'Document title is required.');
+      return;
+    }
+    const allowScope = canEditScopeOf(editDoc);
+    if (allowScope && editVisibility === 'Division' && !editDivisionId) {
+      setEditError(isId ? 'Pilih divisi tujuan untuk visibilitas Anggota Divisi.' : 'Select a division for Division Members visibility.');
+      return;
+    }
+    if (allowScope && editVisibility === 'Committee Only' && !editEventId) {
+      setEditError(isId ? 'Pilih acara untuk visibilitas Khusus Panitia.' : 'Select an event for Committee Only visibility.');
+      return;
+    }
+
+    setEditBusy(true);
+    setEditError(null);
+    setActionError(null);
+    try {
+      const updated = await updateDocumentMetadata(
+        organization.id,
+        editDoc,
+        {
+          title: editTitle.trim(),
+          description: editDescription.trim(),
+          folder: editFolder.trim() || 'General',
+          category: editCategory,
+          visibility: editVisibility,
+          divisionId:
+            editVisibility === 'Division' || editVisibility === 'Coordinators & Core'
+              ? editDivisionId || undefined
+              : undefined,
+          programId: editDoc.programId,
+          eventId: editVisibility === 'Committee Only' ? editEventId || undefined : undefined,
+          canChangeScope: allowScope,
+        },
+        user.uid,
+      );
+      onDocumentsChange(documents.map((d) => (d.id === updated.id ? updated : d)));
+      setEditDoc(null);
+      setActionNotice(
+        isId
+          ? `"${updated.title}" diperbarui (v${updated.version ?? 1}).`
+          : `Updated "${updated.title}" (v${updated.version ?? 1}).`,
+      );
+      toast.success(isId ? 'Metadata dokumen disimpan' : 'Document metadata saved', `v${updated.version ?? 1}`);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : isId ? 'Gagal memperbarui metadata.' : 'Unable to update metadata.');
+    } finally {
+      setEditBusy(false);
+    }
   };
 
   const handleFileChosen = (file: File | null) => {
@@ -186,16 +314,34 @@ export function DocumentsModule({
       setActionError(isId ? 'Ukuran file melebihi batas maksimum 25 MB.' : 'File exceeds the 25 MB maximum upload size.');
       return;
     }
+    const matchedProgram =
+      contextType === 'program' ? programs.find((p) => p.name === contextName) : undefined;
+    const matchedEvent =
+      contextType === 'event' ? events.find((ev) => ev.name === contextName) : undefined;
+    const effectiveEventId = selectedEventId || matchedEvent?.id;
+
+    if (visibility === 'Division' && !selectedDivisionId) {
+      setActionError(
+        isId
+          ? 'Pilih divisi tujuan untuk dokumen khusus divisi.'
+          : 'Select a target division for Division Members visibility.',
+      );
+      return;
+    }
+    if (visibility === 'Committee Only' && !effectiveEventId) {
+      setActionError(
+        isId
+          ? 'Pilih acara tujuan untuk dokumen khusus panitia.'
+          : 'Select a target event for Committee Only visibility.',
+      );
+      return;
+    }
 
     setUploading(true);
     setActionError(null);
     setActionNotice(null);
     try {
       const idToken = await getIdToken();
-      const matchedProgram =
-        contextType === 'program' ? programs.find((p) => p.name === contextName) : undefined;
-      const matchedEvent =
-        contextType === 'event' ? events.find((ev) => ev.name === contextName) : undefined;
       const created = await uploadDocumentFile(organization.id, user, profile, idToken, {
         file: selectedFile,
         title: title.trim() || selectedFile.name,
@@ -204,8 +350,12 @@ export function DocumentsModule({
         category: docCategory,
         contextType,
         contextName: contextName.trim() || organization.name,
+        divisionId:
+          visibility === 'Division' || visibility === 'Coordinators & Core'
+            ? selectedDivisionId || undefined
+            : undefined,
         programId: matchedProgram?.id,
-        eventId: matchedEvent?.id,
+        eventId: visibility === 'Committee Only' ? effectiveEventId : matchedEvent?.id,
         visibility,
       });
       onDocumentsChange([created, ...documents]);
@@ -216,6 +366,7 @@ export function DocumentsModule({
           ? `"${created.originalName}" diunggah ke ${created.folder}.`
           : `Uploaded "${created.originalName}" to ${created.folder}.`,
       );
+      toast.success(isId ? 'Dokumen diunggah' : 'Document uploaded', created.title);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : isId ? 'Gagal mengunggah file.' : 'File upload failed.');
     } finally {
@@ -459,6 +610,17 @@ export function DocumentsModule({
         <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] p-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             <Select
+              aria-label={isId ? 'Filter status arsip' : 'Filter archive status'}
+              value={archiveFilter}
+              onChange={(e) => setArchiveFilter(e.target.value as 'active' | 'archived' | 'all')}
+              options={[
+                { value: 'active', label: `${isId ? 'Aktif' : 'Active'} (${activeCount})` },
+                { value: 'archived', label: `${isId ? 'Diarsipkan' : 'Archived'} (${archivedCount})` },
+                { value: 'all', label: `${isId ? 'Semua' : 'All'} (${documents.length})` },
+              ]}
+              className="h-9 text-xs sm:w-40"
+            />
+            <Select
               aria-label={dict.documents.allCategories}
               value={category}
               onChange={(e) => setCategory(e.target.value)}
@@ -555,7 +717,7 @@ export function DocumentsModule({
             </TableHead>
             <TableBody>
               {filtered.map((docItem) => {
-                const canDelete = canManageAll || docItem.uploadedByUid === user?.uid;
+                const canManage = canManageItem(docItem);
                 const busy = busyDocId === docItem.id;
                 return (
                   <TableRow key={docItem.id}>
@@ -625,8 +787,18 @@ export function DocumentsModule({
                         >
                           <Download className="h-3.5 w-3.5" />
                         </button>
-                        {canDelete ? (
+                        {canManage ? (
                           <>
+                            <button
+                              type="button"
+                              title={isId ? 'Edit Metadata' : 'Edit Metadata'}
+                              aria-label={`${isId ? 'Edit' : 'Edit'} ${docItem.title}`}
+                              disabled={busy}
+                              onClick={() => openEditModal(docItem)}
+                              className="p-1.5 rounded-[6px] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
                             <button
                               type="button"
                               title={
@@ -640,10 +812,14 @@ export function DocumentsModule({
                               }
                               aria-label={`${docItem.archivedAt ? 'Restore' : 'Archive'} ${docItem.title}`}
                               disabled={busy}
-                              onClick={() => void handleArchiveToggle(docItem)}
+                              onClick={() => setConfirmArchiveDoc(docItem)}
                               className="p-1.5 rounded-[6px] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
                             >
-                              <Archive className="h-3.5 w-3.5" />
+                              {docItem.archivedAt ? (
+                                <RotateCcw className="h-3.5 w-3.5" />
+                              ) : (
+                                <Archive className="h-3.5 w-3.5" />
+                              )}
                             </button>
                             <button
                               type="button"
@@ -665,9 +841,9 @@ export function DocumentsModule({
             </TableBody>
           </TableContainer>
         ) : (
-          <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3.5 p-3.5 sm:gap-4 sm:p-5 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((docItem) => {
-              const canDelete = canManageAll || docItem.uploadedByUid === user?.uid;
+              const canManage = canManageItem(docItem);
               const busy = busyDocId === docItem.id;
               return (
                 <Card key={docItem.id} variant="default" padding="sm" className="flex flex-col justify-between gap-4">
@@ -705,16 +881,38 @@ export function DocumentsModule({
                         {dict.common.download}
                       </Button>
                     </div>
-                    {canDelete ? (
-                      <button
-                        type="button"
-                        aria-label={`${dict.common.delete} ${docItem.title}`}
-                        disabled={busy}
-                        onClick={() => setConfirmDeleteDoc(docItem)}
-                        className="p-1.5 rounded-[6px] text-[var(--status-high-text)] hover:bg-[var(--status-high-bg)] cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                    {canManage ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          title={isId ? 'Edit Metadata' : 'Edit Metadata'}
+                          aria-label={`Edit ${docItem.title}`}
+                          disabled={busy}
+                          onClick={() => openEditModal(docItem)}
+                          className="p-1.5 rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title={docItem.archivedAt ? (isId ? 'Pulihkan' : 'Restore') : (isId ? 'Arsipkan' : 'Archive')}
+                          aria-label={`${docItem.archivedAt ? 'Restore' : 'Archive'} ${docItem.title}`}
+                          disabled={busy}
+                          onClick={() => setConfirmArchiveDoc(docItem)}
+                          className="p-1.5 rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+                        >
+                          {docItem.archivedAt ? <RotateCcw className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`${dict.common.delete} ${docItem.title}`}
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteDoc(docItem)}
+                          className="p-1.5 rounded-[6px] text-[var(--status-high-text)] hover:bg-[var(--status-high-bg)] cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     ) : null}
                   </div>
                 </Card>
@@ -738,9 +936,9 @@ export function DocumentsModule({
             onClick={() => setUploadOpen(false)}
             className="absolute inset-0 bg-[#191720]/65 dark:bg-[#0b1020]/78 backdrop-blur-xs cursor-pointer"
           />
-          <div className="relative z-10 w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] dark:bg-[#131b30]/96 text-[var(--text-primary)] shadow-[var(--shadow-card)]">
+          <div className="relative z-10 w-full max-w-lg max-h-[90vh] sm:max-h-[92vh] overflow-y-auto rounded-[18px] sm:rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] dark:bg-[#131b30]/96 text-[var(--text-primary)] shadow-[var(--shadow-card)]">
             <div className="retro-checker-bar h-2 w-full" aria-hidden="true" />
-            <form onSubmit={(e) => void handleUploadSubmit(e)} className="p-6 space-y-4">
+            <form onSubmit={(e) => void handleUploadSubmit(e)} className="p-4 sm:p-6 space-y-3.5 sm:space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 id="upload-doc-title" className="font-display text-xl font-bold">
@@ -861,6 +1059,38 @@ export function DocumentsModule({
                 options={VISIBILITIES.map((v) => ({ value: v, label: translateCategory(v) }))}
               />
 
+              {visibility === 'Division' || visibility === 'Coordinators & Core' ? (
+                <Select
+                  label={isId ? 'Divisi Terkait' : 'Target Division'}
+                  value={selectedDivisionId}
+                  onChange={(e) => setSelectedDivisionId(e.target.value)}
+                  options={[
+                    { value: '', label: isId ? '— Pilih divisi —' : '— Select division —' },
+                    ...divisions.map((d) => ({ value: d.id, label: d.name })),
+                  ]}
+                />
+              ) : null}
+
+              {visibility === 'Committee Only' ? (
+                <Select
+                  label={isId ? 'Acara Terkait' : 'Target Event'}
+                  value={selectedEventId}
+                  onChange={(e) => setSelectedEventId(e.target.value)}
+                  options={[
+                    { value: '', label: isId ? '— Pilih acara —' : '— Select event —' },
+                    ...events.map((ev) => ({ value: ev.id, label: ev.name })),
+                  ]}
+                />
+              ) : null}
+
+              {visibility === 'Private' ? (
+                <p className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                  {isId
+                    ? 'Hanya Anda (pengunggah) dan Pemilik Organisasi yang dapat melihat atau mengelola dokumen privat ini.'
+                    : 'Only you (the uploader) and the Organization Owner can view or manage this private document.'}
+                </p>
+              ) : null}
+
               <Textarea
                 label={isId ? 'Catatan (Opsional)' : 'Notes (Optional)'}
                 value={description}
@@ -944,6 +1174,175 @@ export function DocumentsModule({
           </div>
         </div>
       ) : null}
+
+      {/* Edit Metadata Modal */}
+      {editDoc ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-doc-title"
+        >
+          <button
+            type="button"
+            aria-label={dict.common.close}
+            onClick={() => {
+              if (!editBusy) setEditDoc(null);
+            }}
+            className="absolute inset-0 bg-[#191720]/65 dark:bg-[#0b1020]/78 backdrop-blur-xs cursor-pointer"
+          />
+          <div className="relative z-10 w-full max-w-lg max-h-[90vh] sm:max-h-[92vh] overflow-y-auto rounded-[18px] sm:rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] dark:bg-[#131b30]/96 text-[var(--text-primary)] shadow-[var(--shadow-card)]">
+            <div className="retro-checker-bar h-2 w-full" aria-hidden="true" />
+            <form onSubmit={(e) => void handleEditSubmit(e)} className="p-4 sm:p-6 space-y-3.5 sm:space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 id="edit-doc-title" className="font-display text-xl font-bold">
+                    {isId ? 'Edit Metadata Dokumen' : 'Edit Document Metadata'}
+                  </h2>
+                  <p className="font-mono text-[11px] text-[var(--text-muted)]">
+                    {editDoc.originalName} · v{editDoc.version ?? 1} → v{Math.max(1, (editDoc.version ?? 1) + 1)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={dict.common.close}
+                  onClick={() => {
+                    if (!editBusy) setEditDoc(null);
+                  }}
+                  className="p-1.5 rounded-[8px] border border-[var(--border-default)] hover:border-[var(--border-strong)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <Input
+                label={isId ? 'Judul Dokumen' : 'Document Title'}
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                required
+              />
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Input
+                  label={dict.documents.folder}
+                  value={editFolder}
+                  onChange={(e) => setEditFolder(e.target.value)}
+                />
+                <Select
+                  label={dict.common.category}
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value as DocumentCategory)}
+                  options={CATEGORIES.map((c) => ({ value: c, label: translateCategory(c) }))}
+                />
+              </div>
+
+              <Select
+                label={dict.common.visibility}
+                value={editVisibility}
+                disabled={!canEditScopeOf(editDoc)}
+                onChange={(e) => setEditVisibility(e.target.value as DocumentVisibility)}
+                options={VISIBILITIES.map((v) => ({ value: v, label: translateCategory(v) }))}
+              />
+
+              {canEditScopeOf(editDoc) && (editVisibility === 'Division' || editVisibility === 'Coordinators & Core') ? (
+                <Select
+                  label={isId ? 'Divisi Terkait' : 'Target Division'}
+                  value={editDivisionId}
+                  onChange={(e) => setEditDivisionId(e.target.value)}
+                  options={[
+                    { value: '', label: isId ? '— Pilih divisi —' : '— Select division —' },
+                    ...divisions.map((d) => ({ value: d.id, label: d.name })),
+                  ]}
+                />
+              ) : null}
+
+              {canEditScopeOf(editDoc) && editVisibility === 'Committee Only' ? (
+                <Select
+                  label={isId ? 'Acara Terkait' : 'Target Event'}
+                  value={editEventId}
+                  onChange={(e) => setEditEventId(e.target.value)}
+                  options={[
+                    { value: '', label: isId ? '— Pilih acara —' : '— Select event —' },
+                    ...events.map((ev) => ({ value: ev.id, label: ev.name })),
+                  ]}
+                />
+              ) : null}
+
+              {!canEditScopeOf(editDoc) ? (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {isId
+                    ? 'Hanya pemilik organisasi, pengurus inti, atau pengunggah yang dapat mengubah visibilitas.'
+                    : 'Only the organization owner, core officers, or uploader can change document visibility.'}
+                </p>
+              ) : null}
+
+              <Textarea
+                label={isId ? 'Catatan / Deskripsi' : 'Notes / Description'}
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+              />
+
+              {editError ? (
+                <div role="alert" className="rounded-[8px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)] px-3 py-2 text-xs text-[var(--status-high-text)]">
+                  {editError}
+                </div>
+              ) : null}
+
+              <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
+                <Button type="button" variant="outline" size="sm" disabled={editBusy} onClick={() => setEditDoc(null)}>
+                  {dict.common.cancel}
+                </Button>
+                <Button type="submit" variant="primary" size="sm" disabled={editBusy}>
+                  {editBusy ? dict.common.saving : dict.common.saveChanges}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      <ConfirmDialog
+        open={Boolean(confirmArchiveDoc)}
+        title={
+          confirmArchiveDoc?.archivedAt
+            ? isId
+              ? 'Pulihkan Dokumen?'
+              : 'Restore Document?'
+            : isId
+            ? 'Arsipkan Dokumen?'
+            : 'Archive Document?'
+        }
+        description={
+          confirmArchiveDoc
+            ? confirmArchiveDoc.archivedAt
+              ? isId
+                ? `"${confirmArchiveDoc.title}" akan dikembalikan ke daftar dokumen aktif.`
+                : `"${confirmArchiveDoc.title}" will be restored to active documents.`
+              : isId
+              ? `"${confirmArchiveDoc.title}" akan dipindahkan ke tab Diarsipkan. File tidak dihapus.`
+              : `"${confirmArchiveDoc.title}" will be moved to the Archived tab. The file will not be deleted.`
+            : ''
+        }
+        confirmLabel={
+          confirmArchiveDoc?.archivedAt
+            ? isId
+              ? 'Pulihkan'
+              : 'Restore'
+            : isId
+            ? 'Arsipkan'
+            : 'Archive'
+        }
+        tone="warning"
+        busy={Boolean(confirmArchiveDoc && busyDocId === confirmArchiveDoc.id)}
+        onConfirm={() => {
+          if (!confirmArchiveDoc) return;
+          const target = confirmArchiveDoc;
+          void handleArchiveToggle(target).finally(() => setConfirmArchiveDoc(null));
+        }}
+        onCancel={() => {
+          if (!busyDocId) setConfirmArchiveDoc(null);
+        }}
+      />
 
       <ConfirmDialog
         open={Boolean(confirmDeleteDoc)}

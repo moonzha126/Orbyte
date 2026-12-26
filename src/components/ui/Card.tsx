@@ -45,9 +45,9 @@ const variantStyles: Record<CardVariant, string> = {
 
 const paddingStyles: Record<NonNullable<CardProps['padding']>, string> = {
   none: '',
-  sm: 'p-4 sm:p-5',
-  md: 'p-6',
-  lg: 'p-6 md:p-8',
+  sm: 'p-3.5 sm:p-5',
+  md: 'p-4 sm:p-5 md:p-6',
+  lg: 'p-4 sm:p-6 md:p-8',
 };
 
 export function Card({
@@ -59,7 +59,7 @@ export function Card({
 }: CardProps) {
   return (
     <div
-      className={`rounded-[22px] overflow-hidden touch-manipulation ${variantStyles[variant]} ${paddingStyles[padding]} ${className}`}
+      className={`rounded-[18px] sm:rounded-[22px] overflow-hidden touch-manipulation ${variantStyles[variant]} ${paddingStyles[padding]} ${className}`}
       {...props}
     >
       {children}

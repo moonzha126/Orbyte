@@ -6,6 +6,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Flag,
+  FolderKanban,
   MapPin,
   Sparkles,
   User,
@@ -15,26 +17,29 @@ import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { EmptyState } from './ui/EmptyState';
 import { UserAvatar } from './ui/UserAvatar';
-import { TaskDetailModal } from './TaskDetailModal';
+import { TaskDetailModal, type TaskUpdatePayload } from './TaskDetailModal';
 import { useFirebase } from '../context/FirebaseContext';
 import { useLanguage } from '../context/LanguageContext';
+import { buildProgramCalendarItems } from '../lib/programLogic';
 import {
   isManagerRole,
   type CampusEvent,
   type Organization,
+  type OrganizationMember,
+  type Program,
+  type ProgramMilestone,
   type TaskItem,
   type TaskPriority,
-  type TaskStatus,
 } from '../types/campus';
 
 type CalendarMode = 'day' | 'week' | 'month';
-type KindFilter = 'all' | 'event' | 'task';
+type KindFilter = 'all' | 'event' | 'task' | 'program';
 type AccentKey = 'pink' | 'yellow' | 'purple' | 'mint' | 'blue';
 
 interface CalendarEntry {
   id: string;
   dateKey: string;
-  kind: 'event' | 'task';
+  kind: 'event' | 'task' | 'program' | 'milestone';
   title: string;
   subtitle: string;
   accent: AccentKey;
@@ -42,6 +47,7 @@ interface CalendarEntry {
   secondaryTag?: string;
   metaText: string;
   eventId?: string;
+  programId?: string;
   task?: TaskItem;
   isDone?: boolean;
   isSpanContinuation?: boolean;
@@ -212,22 +218,27 @@ function expandEventDates(evt: CampusEvent): { key: string; isContinuation: bool
 export interface CalendarModuleProps {
   events: CampusEvent[];
   tasks: TaskItem[];
+  programs?: Program[];
+  programMilestones?: ProgramMilestone[];
+  members?: OrganizationMember[];
   organization: Organization;
   currentUid?: string;
   onOpenEvent: (eventId: string) => void;
-  onUpdateTask?: (
-    taskId: string,
-    updates: { status?: TaskStatus; priority?: TaskPriority; description?: string; dueDate?: string },
-  ) => Promise<void>;
+  onOpenProgram?: (programId: string) => void;
+  onUpdateTask?: (taskId: string, updates: TaskUpdatePayload) => Promise<void>;
   onDeleteTask?: (taskId: string) => Promise<void>;
 }
 
 export function CalendarModule({
   events,
   tasks,
+  programs = [],
+  programMilestones = [],
+  members = [],
   organization,
   currentUid,
   onOpenEvent,
+  onOpenProgram,
   onUpdateTask,
   onDeleteTask,
 }: CalendarModuleProps) {
@@ -311,12 +322,41 @@ export function CalendarModule({
       });
     }
 
+    if (kindFilter === 'all' || kindFilter === 'program') {
+      const programItems = buildProgramCalendarItems(programs, programMilestones);
+      programItems.forEach((item) => {
+        const parsed = parseDateKey(item.date);
+        if (!parsed) return;
+        const key = toDateKey(parsed);
+        const isMilestone = item.kind === 'milestone';
+        list.push({
+          id: item.id,
+          dateKey: key,
+          kind: isMilestone ? 'milestone' : 'program',
+          title: item.title,
+          subtitle: item.programName,
+          accent: item.isDone ? 'mint' : isMilestone ? 'yellow' : 'purple',
+          badgeLabel: isMilestone
+            ? (isId ? 'Target' : 'Milestone')
+            : (isId ? 'Program' : 'Program'),
+          secondaryTag: isMilestone
+            ? (isId ? 'Milestone Program' : 'Program Milestone')
+            : (isId ? 'Batas Program' : 'Program Deadline'),
+          metaText: item.programName,
+          programId: item.programId,
+          isDone: item.isDone,
+        });
+      });
+    }
+
     return list.sort((a, b) => {
       if (a.dateKey !== b.dateKey) return a.dateKey.localeCompare(b.dateKey);
-      if (a.kind !== b.kind) return a.kind === 'event' ? -1 : 1;
+      const rank = (k: CalendarEntry['kind']) =>
+        k === 'event' ? 0 : k === 'program' ? 1 : k === 'milestone' ? 2 : 3;
+      if (a.kind !== b.kind) return rank(a.kind) - rank(b.kind);
       return a.title.localeCompare(b.title);
     });
-  }, [events, tasks, kindFilter, divisionFilter, priorityFilter, organization.shortName, isId]);
+  }, [events, tasks, programs, programMilestones, kindFilter, divisionFilter, priorityFilter, organization.shortName, isId]);
 
   const entriesByDate = useMemo(() => {
     const map = new Map<string, CalendarEntry[]>();
@@ -429,6 +469,8 @@ export function CalendarModule({
   const handleEntryClick = (entry: CalendarEntry) => {
     if (entry.kind === 'event' && entry.eventId) {
       onOpenEvent(entry.eventId);
+    } else if ((entry.kind === 'program' || entry.kind === 'milestone') && entry.programId) {
+      onOpenProgram?.(entry.programId);
     } else if (entry.kind === 'task' && entry.task) {
       setSelectedTask(entry.task);
     }
@@ -657,6 +699,7 @@ export function CalendarModule({
                   { id: 'all', label: isId ? 'Semua Jadwal' : 'All Schedule' },
                   { id: 'event', label: dict.calendar.eventsLabel },
                   { id: 'task', label: isId ? 'Tugas' : 'Tasks' },
+                  { id: 'program', label: isId ? 'Program & Milestone' : 'Programs & Milestones' },
                 ] as const
               ).map((tab) => {
                 const active = kindFilter === tab.id;
@@ -677,6 +720,8 @@ export function CalendarModule({
                       <CalendarIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                     ) : tab.id === 'task' ? (
                       <CheckSquare className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                    ) : tab.id === 'program' ? (
+                      <FolderKanban className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                     ) : (
                       <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                     )}
@@ -712,7 +757,7 @@ export function CalendarModule({
 
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex min-w-0 flex-wrap items-center gap-2.5 text-xs font-semibold text-[var(--text-secondary)]">
-                {divisionOptions.length > 0 && kindFilter !== 'event' ? (
+                {divisionOptions.length > 0 && (kindFilter === 'all' || kindFilter === 'task') ? (
                   <label className="flex min-w-0 max-w-full items-center gap-1.5">
                     <span className="shrink-0">{isId ? 'Divisi:' : 'Division:'}</span>
                     <select
@@ -730,7 +775,7 @@ export function CalendarModule({
                   </label>
                 ) : null}
 
-                {kindFilter !== 'event' ? (
+                {(kindFilter === 'all' || kindFilter === 'task') ? (
                   <label className="flex min-w-0 max-w-full items-center gap-1.5">
                     <span className="shrink-0">{isId ? 'Prioritas:' : 'Priority:'}</span>
                     <select
@@ -932,7 +977,13 @@ export function CalendarModule({
                                     <span
                                       className={`shrink-0 rounded-[4px] px-1 py-[1px] font-mono text-[8px] font-bold uppercase leading-none ${style.tag}`}
                                     >
-                                      {entry.kind === 'event' ? (isId ? 'ACR' : 'EVT') : entry.badgeLabel}
+                                      {entry.kind === 'event'
+                                        ? (isId ? 'ACR' : 'EVT')
+                                        : entry.kind === 'program'
+                                        ? 'PRG'
+                                        : entry.kind === 'milestone'
+                                        ? 'MLS'
+                                        : entry.badgeLabel}
                                     </span>
                                     <span
                                       className={`truncate text-[10px] font-semibold leading-tight text-[var(--text-primary)] ${
@@ -1053,7 +1104,9 @@ export function CalendarModule({
 
                 {weekDays.map((wd) => {
                   const dayItems = entriesByDate.get(wd.key) ?? [];
-                  const eventItems = dayItems.filter((i) => i.kind === 'event');
+                  const eventItems = dayItems.filter(
+                    (i) => i.kind === 'event' || i.kind === 'program' || i.kind === 'milestone',
+                  );
                   const activeTasks = dayItems.filter(
                     (i) => i.kind === 'task' && !i.isDone && i.task?.priority !== 'low',
                   );
@@ -1164,7 +1217,13 @@ export function CalendarModule({
                           <span
                             className={`rounded-[5px] px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${style.tag}`}
                           >
-                            {entry.kind === 'event' ? (isId ? 'Acara' : 'Event') : (isId ? 'Tugas' : 'Task')} · {entry.badgeLabel}
+                            {entry.kind === 'event'
+                              ? (isId ? 'Acara' : 'Event')
+                              : entry.kind === 'program'
+                              ? 'Program'
+                              : entry.kind === 'milestone'
+                              ? 'Milestone'
+                              : (isId ? 'Tugas' : 'Task')} · {entry.badgeLabel}
                           </span>
                           {entry.secondaryTag ? (
                             <span className="font-mono text-[11px] text-[var(--text-muted)]">
@@ -1183,6 +1242,10 @@ export function CalendarModule({
                           <span className="inline-flex items-center gap-1">
                             {entry.kind === 'event' ? (
                               <MapPin className="h-3.5 w-3.5" />
+                            ) : entry.kind === 'program' ? (
+                              <FolderKanban className="h-3.5 w-3.5" />
+                            ) : entry.kind === 'milestone' ? (
+                              <Flag className="h-3.5 w-3.5" />
                             ) : (
                               <CheckCircle2 className="h-3.5 w-3.5" />
                             )}
@@ -1200,6 +1263,8 @@ export function CalendarModule({
                       }}>
                         {entry.kind === 'event'
                           ? isId ? 'Buka Acara' : 'Open Event'
+                          : entry.kind === 'program' || entry.kind === 'milestone'
+                          ? isId ? 'Buka Program' : 'Open Program'
                           : isId ? 'Lihat Tugas' : 'View Task'}
                       </Button>
                     </div>
@@ -1251,7 +1316,13 @@ export function CalendarModule({
                           <span
                             className={`rounded-[4px] px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${style.tag}`}
                           >
-                            {entry.kind === 'event' ? (isId ? 'Acara' : 'Event') : (isId ? 'Tugas' : 'Task')} · {entry.badgeLabel}
+                            {entry.kind === 'event'
+                              ? (isId ? 'Acara' : 'Event')
+                              : entry.kind === 'program'
+                              ? 'Program'
+                              : entry.kind === 'milestone'
+                              ? 'Milestone'
+                              : (isId ? 'Tugas' : 'Task')} · {entry.badgeLabel}
                           </span>
                         </div>
                         <div
@@ -1278,6 +1349,8 @@ export function CalendarModule({
         task={selectedTask}
         canManage={isManagerRole(organization.currentUserRole)}
         currentUid={currentUid}
+        currentUserName={profile?.fullName}
+        members={members}
         onUpdateTask={onUpdateTask}
         onDeleteTask={onDeleteTask}
         onClose={() => setSelectedTask(null)}

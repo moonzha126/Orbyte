@@ -1,16 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
+  ArrowRightLeft,
   ArrowUpRight,
   Calendar as CalendarIcon,
   Check,
   CheckSquare,
   Copy,
+  Eye,
   FolderKanban,
+  History,
   KeyRound,
   Layers,
   LogOut,
+  Mail,
   MapPin,
   Megaphone,
   Pencil,
@@ -20,8 +25,10 @@ import {
   ShieldCheck,
   Trash2,
   UserCheck,
+  UserMinus,
   UserPlus,
   Users,
+  UserX,
   X,
 } from 'lucide-react';
 import { PageContainer } from '../components/layout/PageContainer';
@@ -49,7 +56,8 @@ import {
   TableHeaderCell,
   TableRow,
 } from '../components/ui/Table';
-import { TaskDetailModal } from '../components/TaskDetailModal';
+import { TaskDetailModal, type TaskUpdatePayload } from '../components/TaskDetailModal';
+import { ProgramWorkspace } from '../components/ProgramWorkspace';
 import { DocumentsModule } from '../components/DocumentsModule';
 import { CalendarModule } from '../components/CalendarModule';
 import { LOGIN_ROLE_LABELS, useFirebase } from '../context/FirebaseContext';
@@ -62,23 +70,35 @@ import {
   createTask,
   deleteAnnouncement,
   deleteEvent,
+  deleteOrganizationWorkspace,
   deleteProgram,
   getInitials,
   joinEventDivision,
   leaveEventDivision,
   loadEventCommittee,
+  loadMemberPrivateContact,
+  reassignMemberDivision,
+  removeOrgMember,
   rotateInviteCode,
+  transferOrganizationOwnership,
+  transitionProgramStatus,
   updateAnnouncement,
   updateEvent,
   updateEventDivisions,
   updateEventStatus,
   updateMemberRole,
+  updateMemberStatus,
   updateOrganizationSettings,
   updateProgram,
-  updateProgramStatus,
   updateUserProfile,
 } from '../services/campusService';
 import { extractMentionedNames } from '../services/notificationService';
+import {
+  computeMemberResponsibilities,
+  isCoreOrgRole,
+  isOwnerOrgRole,
+  validateTransferOwnership,
+} from '../lib/adminHelpers';
 import {
   addLocalDaysIso,
   computeEventDependencies,
@@ -88,7 +108,15 @@ import {
   matchesTaskProgram,
 } from '../lib/dateAndRelations';
 import {
+  CANONICAL_PROGRAM_STATUSES,
+  isActiveProgramStatus,
+  isProgramChairActor,
+  normalizeProgramStatus,
+  type CanonicalProgramStatus,
+} from '../lib/programLogic';
+import {
   isManagerRole,
+  isOrgOwnerRole,
   type AnnouncementItem,
   type CampusEvent,
   type Division,
@@ -100,7 +128,9 @@ import {
   type OrganizationMember,
   type OrganizationRole,
   type Program,
+  type ProgramMilestone,
   type ProgramStatus,
+  type RoleHistoryEntry,
   type TaskContextType,
   type TaskItem,
   type TaskPriority,
@@ -120,27 +150,27 @@ function SimpleModal({
 }) {
   const { dict } = useLanguage();
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
       <button
         type="button"
         aria-label={dict.common.close}
         onClick={onClose}
         className="absolute inset-0 bg-[#191720]/65 dark:bg-[#0b1020]/78 backdrop-blur-xs cursor-pointer"
       />
-      <div className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] dark:bg-[#131b30]/96 text-[var(--text-primary)] shadow-[var(--shadow-card)]">
+      <div className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[18px] sm:rounded-[22px] border-2 border-[var(--border-strong)] bg-[var(--bg-surface)] dark:bg-[#131b30]/96 text-[var(--text-primary)] shadow-[var(--shadow-card)]">
         <div className="retro-checker-bar h-2 w-full" aria-hidden="true" />
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
-          <h2 className="font-display text-lg font-bold">{title}</h2>
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3.5 sm:px-6 sm:py-4">
+          <h2 className="font-display text-base sm:text-lg font-bold leading-snug">{title}</h2>
           <button
             type="button"
             aria-label={dict.common.close}
             onClick={onClose}
-            className="p-1.5 rounded-[8px] border border-[var(--border-default)] hover:border-[var(--border-strong)] cursor-pointer"
+            className="p-1.5 shrink-0 rounded-[8px] border border-[var(--border-default)] hover:border-[var(--border-strong)] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="p-6">{children}</div>
+        <div className="p-4 sm:p-6">{children}</div>
       </div>
     </div>
   );
@@ -165,10 +195,7 @@ export function MyTasksView({
   events: CampusEvent[];
   organization: Organization;
   onTasksChange: (next: TaskItem[]) => void;
-  onUpdateTask: (
-    taskId: string,
-    updates: { status?: TaskStatus; priority?: TaskPriority; description?: string; dueDate?: string },
-  ) => Promise<void>;
+  onUpdateTask: (taskId: string, updates: TaskUpdatePayload) => Promise<void>;
   onDeleteTask: (taskId: string) => Promise<void>;
 }) {
   const { user, profile } = useFirebase();
@@ -187,6 +214,7 @@ export function MyTasksView({
   const [newPicUid, setNewPicUid] = useState(user?.uid ?? '');
   const [newPriority, setNewPriority] = useState<TaskPriority>('medium');
   const [newStatus, setNewStatus] = useState<TaskStatus>('todo');
+  const [newStartDate, setNewStartDate] = useState(getLocalDateIso());
   const [newDue, setNewDue] = useState(addLocalDaysIso(7));
   const [newContextType, setNewContextType] = useState<TaskContextType>('organization');
   const [newContextName, setNewContextName] = useState(organization.name);
@@ -250,6 +278,7 @@ export function MyTasksView({
         picInitials,
         priority: newPriority,
         status: newStatus,
+        startDate: newStartDate || undefined,
         dueDate: newDue,
         contextType: newContextType,
         contextName: newContextName || organization.name,
@@ -342,6 +371,7 @@ export function MyTasksView({
                 { value: 'todo', label: dict.status.todo },
                 { value: 'in_progress', label: dict.status.in_progress },
                 { value: 'in_review', label: dict.status.in_review },
+                { value: 'revision_required', label: dict.status.revision_required },
                 { value: 'done', label: dict.status.done },
               ]}
               className="h-9 text-xs"
@@ -522,7 +552,7 @@ export function MyTasksView({
                   : 'Tip: type @name to mention teammates in the notification.'}
               </p>
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Select
                 label={dict.tasks.primaryPic}
                 value={newPicUid}
@@ -532,6 +562,12 @@ export function MyTasksView({
                     ? members.map((m) => ({ value: m.id, label: m.fullName }))
                     : [{ value: user?.uid ?? '', label: profile?.fullName ?? (isId ? 'Saya' : 'Me') }]
                 }
+              />
+              <Input
+                label={isId ? 'Tanggal Mulai' : 'Start Date'}
+                type="date"
+                value={newStartDate}
+                onChange={(e) => setNewStartDate(e.target.value)}
               />
               <Input
                 label={isId ? 'Tenggat Waktu' : 'Due Date'}
@@ -660,6 +696,8 @@ export function MyTasksView({
                 ))),
         )}
         currentUid={user?.uid}
+        currentUserName={profile?.fullName}
+        members={members}
         onUpdateTask={onUpdateTask}
         onDeleteTask={onDeleteTask}
         onClose={() => setSelectedTask(null)}
@@ -674,74 +712,130 @@ export function ProgramsView({
   events,
   tasks,
   organization,
+  divisions = [],
+  members = [],
+  documents = [],
+  initialProgramId = null,
+  onClearInitialProgram,
   onOpenEvent,
   onProgramsChange,
+  onTasksChange,
+  onOpenDocuments,
 }: {
   programs: Program[];
   events: CampusEvent[];
   tasks: TaskItem[];
   organization: Organization;
+  divisions?: Division[];
+  members?: OrganizationMember[];
+  documents?: DocumentItem[];
+  initialProgramId?: string | null;
+  onClearInitialProgram?: () => void;
   onOpenEvent: (eventId: string) => void;
   onProgramsChange: (next: Program[]) => void;
+  onTasksChange?: (next: TaskItem[]) => void;
+  onOpenDocuments?: () => void;
 }) {
   const { user, profile } = useFirebase();
-  const { dict, language, fmt, formatShortDate } = useLanguage();
+  const { dict, language, fmt, translateStatus } = useLanguage();
   const { toast } = useToast();
   const isId = language === 'id';
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [background, setBackground] = useState('');
   const [period, setPeriod] = useState(organization.period);
+  const [divisionId, setDivisionId] = useState('');
+  const [picUid, setPicUid] = useState(user?.uid ?? '');
   const [picName, setPicName] = useState(profile?.fullName ?? '');
-  const [status, setStatus] = useState<ProgramStatus>('planning');
+  const [startDate, setStartDate] = useState(getLocalDateIso());
+  const [endDate, setEndDate] = useState(addLocalDaysIso(60));
+  const [estimatedBudget, setEstimatedBudget] = useState('');
+  const [objectives, setObjectives] = useState('');
+  const [targetBeneficiaries, setTargetBeneficiaries] = useState('');
+  const [expectedOutput, setExpectedOutput] = useState('');
+  const [expectedOutcome, setExpectedOutcome] = useState('');
+  const [risksAndMitigation, setRisksAndMitigation] = useState('');
+  const [status, setStatus] = useState<ProgramStatus>('draft');
   const [busy, setBusy] = useState(false);
   const [confirmDeleteProgram, setConfirmDeleteProgram] = useState<Program | null>(null);
   const [deletingProgram, setDeletingProgram] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | ProgramStatus>('all');
-  const [inspectingProgram, setInspectingProgram] = useState<Program | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | CanonicalProgramStatus>('all');
+  const [showArchived, setShowArchived] = useState(false);
+  const [workspaceProgramId, setWorkspaceProgramId] = useState<string | null>(initialProgramId);
   const [editingProgram, setEditingProgram] = useState<Program | null>(null);
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editPeriod, setEditPeriod] = useState('');
+  const [editDivisionId, setEditDivisionId] = useState('');
+  const [editPicUid, setEditPicUid] = useState('');
   const [editPicName, setEditPicName] = useState('');
-  const [editStatus, setEditStatus] = useState<ProgramStatus>('planning');
+  const [editStartDate, setEditStartDate] = useState('');
+  const [editEndDate, setEditEndDate] = useState('');
+  const [editEstimatedBudget, setEditEstimatedBudget] = useState('');
+  const [editStatus, setEditStatus] = useState<ProgramStatus>('draft');
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (initialProgramId) {
+      setWorkspaceProgramId(initialProgramId);
+      onClearInitialProgram?.();
+    }
+  }, [initialProgramId, onClearInitialProgram]);
+
   const canManage = isManagerRole(organization.currentUserRole);
-  const todayIso = getLocalDateIso();
+  const isOwner = isOrgOwnerRole(organization.currentUserRole);
+
+  const activeWorkspaceProgram = useMemo(
+    () => (workspaceProgramId ? programs.find((p) => p.id === workspaceProgramId) ?? null : null),
+    [workspaceProgramId, programs],
+  );
 
   const programStats = useMemo(() => {
-    const planning = programs.filter((p) => p.status === 'planning').length;
-    const active = programs.filter((p) => p.status === 'active').length;
-    const completed = programs.filter((p) => p.status === 'completed').length;
-    const totalTasks = programs.reduce((sum, p) => sum + p.totalTasks, 0);
-    const doneTasks = programs.reduce((sum, p) => sum + p.completedTasks, 0);
+    const visible = programs.filter((p) => normalizeProgramStatus(p.status) !== 'archived');
+    const submitted = visible.filter((p) => normalizeProgramStatus(p.status) === 'submitted').length;
+    const atRisk = visible.filter((p) => normalizeProgramStatus(p.status) === 'at_risk').length;
+    const planning = visible.filter((p) =>
+      ['draft', 'submitted', 'approved', 'planned'].includes(normalizeProgramStatus(p.status)),
+    ).length;
+    const active = visible.filter((p) =>
+      ['in_progress', 'at_risk', 'on_hold'].includes(normalizeProgramStatus(p.status)),
+    ).length;
+    const completed = visible.filter((p) =>
+      ['completed', 'evaluated'].includes(normalizeProgramStatus(p.status)),
+    ).length;
+    const totalTasks = visible.reduce((sum, p) => sum + p.totalTasks, 0);
+    const doneTasks = visible.reduce((sum, p) => sum + p.completedTasks, 0);
     const completionRate =
       totalTasks > 0
         ? Math.round((doneTasks / totalTasks) * 100)
-        : programs.length > 0
-        ? Math.round((completed / programs.length) * 100)
+        : visible.length > 0
+        ? Math.round((completed / visible.length) * 100)
         : 0;
-    return { total: programs.length, planning, active, completed, completionRate };
+    return { total: visible.length, submitted, atRisk, planning, active, completed, completionRate };
   }, [programs]);
 
   const filteredPrograms = useMemo(() => {
     const q = search.trim().toLowerCase();
     return programs.filter((program) => {
-      if (statusFilter !== 'all' && program.status !== statusFilter) return false;
+      const normalized = normalizeProgramStatus(program.status);
+      if (!showArchived && normalized === 'archived' && statusFilter !== 'archived') return false;
+      if (statusFilter !== 'all' && normalized !== statusFilter) return false;
       if (!q) return true;
+      const divName = divisions.find((d) => d.id === program.divisionId)?.name ?? '';
       return (
         program.name.toLowerCase().includes(q) ||
         program.description.toLowerCase().includes(q) ||
         program.picName.toLowerCase().includes(q) ||
-        program.period.toLowerCase().includes(q)
+        program.period.toLowerCase().includes(q) ||
+        divName.toLowerCase().includes(q)
       );
     });
-  }, [programs, search, statusFilter]);
+  }, [programs, divisions, search, statusFilter, showArchived]);
 
   const openEditProgram = (prg: Program) => {
     setEditError(null);
@@ -749,8 +843,13 @@ export function ProgramsView({
     setEditName(prg.name);
     setEditDescription(prg.description);
     setEditPeriod(prg.period);
+    setEditDivisionId(prg.divisionId ?? '');
+    setEditPicUid(prg.picUid ?? '');
     setEditPicName(prg.picName);
-    setEditStatus(prg.status);
+    setEditStartDate(prg.startDate ?? '');
+    setEditEndDate(prg.endDate ?? '');
+    setEditEstimatedBudget(prg.estimatedBudget !== undefined ? String(prg.estimatedBudget) : '');
+    setEditStatus(normalizeProgramStatus(prg.status));
   };
 
   const handleUpdateProgram = async (e: React.FormEvent) => {
@@ -765,12 +864,34 @@ export function ProgramsView({
     setEditBusy(true);
     setEditError(null);
     try {
+      const selectedMember = members.find((m) => m.id === editPicUid);
+      const nextPicUid = selectedMember ? selectedMember.id : (editingProgram.picUid || undefined);
+      const nextPicName = selectedMember
+        ? selectedMember.fullName
+        : (editPicName.trim() || profile?.fullName || editingProgram.picName);
+      const budgetNum = editEstimatedBudget.trim() ? Number(editEstimatedBudget) : undefined;
       const updates = {
         name: editName.trim(),
         description: editDescription.trim(),
+        background: editingProgram.background,
         period: editPeriod.trim() || organization.period,
-        picName: editPicName.trim() || profile?.fullName || editingProgram.picName,
-        status: editStatus,
+        divisionId: editDivisionId || undefined,
+        picUid: nextPicUid,
+        picName: nextPicName,
+        startDate: editStartDate || undefined,
+        endDate: editEndDate || undefined,
+        objectives: editingProgram.objectives,
+        targetBeneficiaries: editingProgram.targetBeneficiaries,
+        expectedOutput: editingProgram.expectedOutput,
+        expectedOutcome: editingProgram.expectedOutcome,
+        successIndicators: editingProgram.successIndicators,
+        baselineSummary: editingProgram.baselineSummary,
+        targetSummary: editingProgram.targetSummary,
+        measurementMethods: editingProgram.measurementMethods,
+        estimatedBudget: typeof budgetNum === 'number' && Number.isFinite(budgetNum) && budgetNum >= 0 ? budgetNum : undefined,
+        realizedBudget: editingProgram.realizedBudget,
+        risksAndMitigation: editingProgram.risksAndMitigation,
+        status: editingProgram.status,
       };
       await updateProgram(organization.id, editingProgram.id, updates);
       onProgramsChange(
@@ -801,19 +922,41 @@ export function ProgramsView({
     setBusy(true);
     setError(null);
     try {
+      const selectedMember = members.find((m) => m.id === (picUid || user.uid));
+      const resolvedPicUid = selectedMember?.id ?? (picName.trim() === profile.fullName ? user.uid : user.uid);
+      const resolvedPicName = selectedMember?.fullName ?? (picName.trim() || profile.fullName);
+      const budgetNum = estimatedBudget.trim() ? Number(estimatedBudget) : undefined;
+      const safeInitialStatus: ProgramStatus = isOwner ? status : (status === 'approved' || status === 'evaluated' ? 'draft' : status);
       const created = await createProgram(organization.id, user, {
         name,
         description,
+        background: background.trim() || undefined,
         period,
-        picUid: !picName.trim() || picName.trim() === profile.fullName ? user.uid : undefined,
-        picName: picName || profile.fullName,
-        status,
+        divisionId: divisionId || undefined,
+        picUid: resolvedPicUid,
+        picName: resolvedPicName,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        estimatedBudget: typeof budgetNum === 'number' && Number.isFinite(budgetNum) && budgetNum >= 0 ? budgetNum : undefined,
+        objectives: objectives.trim() || undefined,
+        targetBeneficiaries: targetBeneficiaries.trim() || undefined,
+        expectedOutput: expectedOutput.trim() || undefined,
+        expectedOutcome: expectedOutcome.trim() || undefined,
+        risksAndMitigation: risksAndMitigation.trim() || undefined,
+        status: safeInitialStatus,
       });
       onProgramsChange([created, ...programs]);
       toast.success(isId ? 'Program kerja dibuat' : 'Program created', created.name);
       setOpen(false);
       setName('');
       setDescription('');
+      setBackground('');
+      setObjectives('');
+      setTargetBeneficiaries('');
+      setExpectedOutput('');
+      setExpectedOutcome('');
+      setRisksAndMitigation('');
+      setEstimatedBudget('');
     } catch (err) {
       setError(
         err instanceof Error
@@ -825,11 +968,33 @@ export function ProgramsView({
     }
   };
 
-  const handleStatusChange = async (prg: Program, nextStatus: ProgramStatus) => {
+  const handleQuickApprove = async (prg: Program, nextStatus: 'approved' | 'rejected') => {
+    if (!user || !profile || !isOwner) return;
     try {
-      await updateProgramStatus(organization.id, prg.id, nextStatus, prg.name);
-      onProgramsChange(programs.map((p) => (p.id === prg.id ? { ...p, status: nextStatus } : p)));
-      toast.info(isId ? 'Status program diubah' : 'Program status updated', prg.name);
+      const reason =
+        nextStatus === 'rejected'
+          ? isId
+            ? 'Perlu revisi proposal — silakan tinjau di ruang kerja program.'
+            : 'Proposal needs revision — please review in the program workspace.'
+          : undefined;
+      await transitionProgramStatus(
+        organization.id,
+        prg,
+        nextStatus,
+        { uid: user.uid, fullName: profile.fullName },
+        reason,
+      );
+      onProgramsChange(
+        programs.map((p) =>
+          p.id === prg.id ? { ...p, status: nextStatus, rejectionReason: reason } : p,
+        ),
+      );
+      toast.success(
+        nextStatus === 'approved'
+          ? isId ? 'Program disetujui' : 'Program approved'
+          : isId ? 'Program ditolak' : 'Program rejected',
+        prg.name,
+      );
     } catch (err) {
       setError(
         err instanceof Error
@@ -860,13 +1025,45 @@ export function ProgramsView({
     }
   };
 
+  if (activeWorkspaceProgram) {
+    return (
+      <ProgramWorkspace
+        program={activeWorkspaceProgram}
+        allPrograms={programs}
+        organization={organization}
+        divisions={divisions}
+        members={members}
+        events={events}
+        tasks={tasks}
+        documents={documents}
+        onBack={() => setWorkspaceProgramId(null)}
+        onProgramUpdated={(next) =>
+          onProgramsChange(programs.map((p) => (p.id === next.id ? next : p)))
+        }
+        onTasksChange={(next) => onTasksChange?.(next)}
+        onOpenEvent={onOpenEvent}
+        onOpenDocuments={() => onOpenDocuments?.()}
+      />
+    );
+  }
+
   return (
     <PageContainer
       meta={`${organization.name} · ${isId ? 'Program Kerja' : 'Work Programs'}`}
       title={dict.programs.title}
       description={dict.programs.subtitle}
       action={
-        <Button variant="accent" size="md" onClick={() => { setError(null); setOpen(true); }}>
+        <Button
+          variant="accent"
+          size="md"
+          onClick={() => {
+            setError(null);
+            setPicUid(user?.uid ?? '');
+            setPicName(profile?.fullName ?? '');
+            setDivisionId(divisions[0]?.id ?? '');
+            setOpen(true);
+          }}
+        >
           <Plus className="h-4 w-4" />
           {dict.programs.newProgram}
         </Button>
@@ -889,6 +1086,47 @@ export function ProgramsView({
         </div>
       ) : null}
 
+      {isOwner && (programStats.submitted > 0 || programStats.atRisk > 0) ? (
+        <Card
+          variant="yellow"
+          padding="sm"
+          className="flex flex-wrap items-center justify-between gap-3 border-[#e5b84b]/65 bg-[image:linear-gradient(135deg,#fff6d6_0%,#fffbef_55%,#f3f0ff_100%)] text-[#1f2438] dark:bg-[image:linear-gradient(135deg,#1b2142_0%,#22284e_52%,#2e2544_100%)] dark:border-[#ffbd69]/45 dark:text-[#f4f7ff]"
+        >
+          <div className="flex items-center gap-2.5 text-xs font-medium">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[#8a5204] dark:text-[#ffe28a]" />
+            <span>
+              {isId
+                ? `${programStats.submitted} proposal menunggu persetujuan · ${programStats.atRisk} program berisiko`
+                : `${programStats.submitted} proposal(s) awaiting approval · ${programStats.atRisk} at-risk program(s)`}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {programStats.submitted > 0 ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-7 text-[11px]"
+                onClick={() => setStatusFilter('submitted')}
+              >
+                {isId ? 'Tinjau Proposal' : 'Review Submitted'} ({programStats.submitted})
+              </Button>
+            ) : null}
+            {programStats.atRisk > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 text-[11px]"
+                onClick={() => setStatusFilter('at_risk')}
+              >
+                {isId ? 'Lihat Berisiko' : 'View At Risk'} ({programStats.atRisk})
+              </Button>
+            ) : null}
+          </div>
+        </Card>
+      ) : null}
+
       {programs.length > 0 ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Card variant="muted" padding="sm" className="space-y-0.5">
@@ -898,17 +1136,17 @@ export function ProgramsView({
           <Card
             variant="default"
             padding="sm"
-            className="space-y-0.5 !bg-none bg-gradient-to-br from-[#1b2142] via-[#22284e] to-[#2e2544] border-[#ffbd69]/45 text-[#f4f7ff] shadow-[0_14px_30px_-14px_rgba(19,27,48,0.45),inset_0_1px_0_rgba(255,226,138,0.22)]"
+            className="space-y-0.5 bg-[image:linear-gradient(135deg,#fff6d6_0%,#fffbef_55%,#f3f0ff_100%)] border-[#e5b84b]/65 text-[#1f2438] shadow-[0_12px_26px_-16px_rgba(146,102,10,0.28),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[image:linear-gradient(135deg,#1b2142_0%,#22284e_52%,#2e2544_100%)] dark:border-[#ffbd69]/45 dark:text-[#f4f7ff] dark:shadow-[0_14px_30px_-14px_rgba(19,27,48,0.45),inset_0_1px_0_rgba(255,226,138,0.22)]"
           >
-            <div className="font-mono text-[10px] uppercase tracking-wider text-[#ffe28a]/90">{dict.programs.planning}</div>
-            <div className="font-display text-2xl font-bold tabular-nums text-[#ffe28a] [text-shadow:0_0_12px_rgba(255,212,102,0.45)]">{programStats.planning}</div>
+            <div className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#7a5005] dark:text-[#ffe28a]/90">{dict.programs.planning}</div>
+            <div className="font-display text-2xl font-bold tabular-nums text-[#8a5204] dark:text-[#ffe28a] dark:[text-shadow:0_0_12px_rgba(255,212,102,0.45)]">{programStats.planning}</div>
           </Card>
           <Card variant="violet" padding="sm" className="space-y-0.5">
             <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">{dict.programs.active}</div>
             <div className="font-display text-2xl font-bold tabular-nums text-[var(--text-primary)]">{programStats.active}</div>
           </Card>
           <Card variant="mint" padding="sm" className="space-y-0.5">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">{isId ? 'Penyelesaian' : 'Completion'}</div>
+            <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">{isId ? 'Progres Tugas' : 'Task Progress'}</div>
             <div className="font-display text-2xl font-bold tabular-nums text-[var(--text-primary)]">{programStats.completionRate}%</div>
           </Card>
         </div>
@@ -926,46 +1164,63 @@ export function ProgramsView({
           <Select
             aria-label={isId ? 'Filter program menurut status' : 'Filter programs by status'}
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | ProgramStatus)}
-            className="sm:w-44"
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | CanonicalProgramStatus)}
+            className="sm:w-48"
             options={[
               { value: 'all', label: isId ? 'Semua Status' : 'All Statuses' },
-              { value: 'planning', label: dict.programs.planning },
-              { value: 'active', label: dict.programs.active },
-              { value: 'completed', label: dict.programs.completed },
+              ...CANONICAL_PROGRAM_STATUSES.map((st) => ({
+                value: st,
+                label: translateStatus(st),
+              })),
             ]}
           />
+          <label className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] whitespace-nowrap cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => setShowArchived(e.target.checked)}
+              className="rounded border-[var(--border-strong)]"
+            />
+            {isId ? 'Tampilkan arsip' : 'Show archived'}
+          </label>
         </div>
       ) : null}
 
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
         {filteredPrograms.map((program) => {
-          const canEdit = canManage || (program.createdBy === user?.uid && program.status !== 'completed');
+          const normalized = normalizeProgramStatus(program.status);
+          const isChair = isProgramChairActor({
+            uid: user?.uid ?? '',
+            organizationRole: organization.currentUserRole,
+            programPicUid: program.picUid,
+            programCreatedBy: program.createdBy,
+          });
+          const canEdit = canManage || (isChair && normalized !== 'completed' && normalized !== 'evaluated' && normalized !== 'archived');
           const canDelete = canManage || program.createdBy === user?.uid;
-          const cardSurface =
-            program.status === 'active'
-              ? '!bg-none bg-gradient-to-br from-[#1c1f45] via-[#282257] to-[#1a2c4f] border-[#9b7bff]/50 shadow-[0_20px_42px_-20px_rgba(28,31,69,0.58),inset_0_1px_0_rgba(255,226,138,0.18)]'
-              : program.status === 'completed'
-              ? '!bg-none bg-gradient-to-br from-[#122b3e] via-[#153048] to-[#1b2542] border-[#43e6d1]/45 shadow-[0_20px_42px_-20px_rgba(18,43,62,0.56),inset_0_1px_0_rgba(255,226,138,0.16)]'
-              : '!bg-none bg-gradient-to-br from-[#1b2142] via-[#22284e] to-[#2e2544] border-[#ffbd69]/45 shadow-[0_20px_42px_-20px_rgba(27,33,66,0.58),inset_0_1px_0_rgba(255,226,138,0.22)]';
-          const barTone =
-            program.status === 'active'
-              ? 'violet'
-              : program.status === 'completed'
-              ? 'mint'
-              : 'yellow';
+          const isActiveState = isActiveProgramStatus(program.status);
+          const isDoneState = normalized === 'completed' || normalized === 'evaluated';
+          const linkedDivName = program.divisionId
+            ? divisions.find((d) => d.id === program.divisionId)?.name
+            : undefined;
+          const cardVariant = isActiveState ? 'violet' : isDoneState ? 'mint' : 'yellow';
+          const cardSurface = isActiveState
+            ? 'border-[#8f7be8]/35 dark:bg-[image:linear-gradient(135deg,#1c1f45_0%,#282257_54%,#1a2c4f_100%)] dark:border-[#9b7bff]/50 dark:shadow-[0_20px_42px_-20px_rgba(28,31,69,0.58),inset_0_1px_0_rgba(255,226,138,0.18)]'
+            : isDoneState
+            ? 'border-[#2fa6b5]/35 dark:bg-[image:linear-gradient(135deg,#122b3e_0%,#153048_52%,#1b2542_100%)] dark:border-[#43e6d1]/45 dark:shadow-[0_20px_42px_-20px_rgba(18,43,62,0.56),inset_0_1px_0_rgba(255,226,138,0.16)]'
+            : 'bg-[image:linear-gradient(135deg,#fff8de_0%,#f7f5ff_56%,#eef6ff_100%)] border-[#dfba55]/55 dark:bg-[image:linear-gradient(135deg,#1b2142_0%,#22284e_52%,#2e2544_100%)] dark:border-[#ffbd69]/45 dark:shadow-[0_20px_42px_-20px_rgba(27,33,66,0.58),inset_0_1px_0_rgba(255,226,138,0.22)]';
+          const barTone = isActiveState ? 'violet' : isDoneState ? 'mint' : 'yellow';
           return (
             <Card
               key={program.id}
-              variant="default"
+              variant={cardVariant}
               padding="md"
-              className={`flex flex-col justify-between gap-5 [--text-primary:#f4f7ff] [--text-secondary:#dbe5ff] [--text-muted:#b9c8ea] [--border-subtle:rgba(255,255,255,0.16)] [--border-default:rgba(255,255,255,0.22)] ${cardSurface}`}
+              className={`flex flex-col justify-between gap-5 dark:[--text-primary:#f4f7ff] dark:[--text-secondary:#dbe5ff] dark:[--text-muted:#b9c8ea] dark:[--border-subtle:rgba(255,255,255,0.16)] dark:[--border-default:rgba(255,255,255,0.22)] ${cardSurface}`}
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <ProgramStatusBadge status={program.status} />
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-xs text-[#ffe28a]/90 tabular-nums">
+                    <span className="font-mono text-xs font-medium text-[#5c4814] dark:text-[#ffe28a]/90 tabular-nums">
                       {program.period}
                     </span>
                     {canEdit ? (
@@ -973,7 +1228,7 @@ export function ProgramsView({
                         type="button"
                         aria-label={`${isId ? 'Ubah' : 'Edit'} ${program.name}`}
                         onClick={() => openEditProgram(program)}
-                        className="p-1 rounded-[6px] text-[#dce5ff]/80 hover:text-[#ffe28a] hover:bg-white/10 cursor-pointer transition-colors"
+                        className="p-1 rounded-[6px] text-[#3f4b66] hover:text-[#1a2136] hover:bg-black/6 dark:text-[#dce5ff]/80 dark:hover:text-[#ffe28a] dark:hover:bg-white/10 cursor-pointer transition-colors"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
@@ -986,7 +1241,7 @@ export function ProgramsView({
                           setError(null);
                           setConfirmDeleteProgram(program);
                         }}
-                        className="p-1 rounded-[6px] text-[#dce5ff]/80 hover:text-[#ff9fb2] hover:bg-white/10 cursor-pointer transition-colors"
+                        className="p-1 rounded-[6px] text-[#3f4b66] hover:text-[#a61b50] hover:bg-[#fce5f3] dark:text-[#dce5ff]/80 dark:hover:text-[#ff9fb2] dark:hover:bg-white/10 cursor-pointer transition-colors"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -994,50 +1249,69 @@ export function ProgramsView({
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <h2 className="font-display text-xl sm:text-[22px] font-bold leading-tight tracking-[-0.02em] text-[#ffe28a] [text-shadow:0_0_12px_rgba(255,212,102,0.42)]">
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceProgramId(program.id)}
+                    className="text-left font-display text-xl sm:text-[22px] font-bold leading-tight tracking-[-0.02em] text-[#1a2136] hover:underline dark:text-[#ffe28a] dark:[text-shadow:0_0_12px_rgba(255,212,102,0.42)] cursor-pointer"
+                  >
                     {program.name}
-                  </h2>
-                  <p className="text-sm leading-relaxed text-[#e3ebff]/92">
-                    {program.description}
+                  </button>
+                  <p className="line-clamp-2 text-sm leading-relaxed text-[#33405c] dark:text-[#e3ebff]/92">
+                    {program.description || (isId ? 'Belum ada deskripsi.' : 'No description yet.')}
                   </p>
+                  {linkedDivName ? (
+                    <div className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold uppercase tracking-wide text-[#4a3b14] dark:text-[#d7cbff]">
+                      <Layers className="h-3 w-3" />
+                      {linkedDivName}
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
-              <div className="space-y-3 border-t border-white/15 pt-4">
+              <div className="space-y-3 border-t border-[#1a2136]/12 dark:border-white/15 pt-4">
                 <ProgressBar
-                  label={isId ? 'Penyelesaian Tugas' : 'Task Completion'}
+                  label={isId ? 'Progres Tugas Operasional' : 'Operational Task Progress'}
                   value={program.completedTasks}
                   max={Math.max(1, program.totalTasks)}
                   tone={barTone}
                 />
-                <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[#ffe28a]/85">
+                <div className="flex items-center justify-between gap-2 font-mono text-[11px] font-medium text-[#4a3b14] dark:text-[#ffe28a]/85">
                   <span className="truncate">{dict.programs.picLabel}: {program.picName}</span>
                   <span className="tabular-nums shrink-0">{fmt(dict.programs.linkedEvents, { count: program.linkedEventCount })}</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="flex-1 h-8 text-xs !bg-white/14 !border-white/25 !text-[#f4f7ff] hover:!bg-white/22"
-                    onClick={() => setInspectingProgram(program)}
-                  >
-                    {isId ? 'Lihat Detail' : 'View Details'}
-                  </Button>
-                  {canEdit ? (
-                    <Select
-                      aria-label={isId ? `Perbarui status untuk ${program.name}` : `Update status for ${program.name}`}
-                      value={program.status}
-                      onChange={(e) => void handleStatusChange(program, e.target.value as ProgramStatus)}
-                      className="h-8 text-xs !bg-[#111933]/85 !border-white/25 !text-[#f4f7ff]"
-                      options={[
-                        { value: 'planning', label: dict.programs.planning },
-                        { value: 'active', label: dict.programs.active },
-                        { value: 'completed', label: dict.programs.completed },
-                      ]}
-                    />
-                  ) : null}
-                </div>
+                {isOwner && normalized === 'submitted' ? (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      className="flex-1 h-8 text-xs"
+                      onClick={() => void handleQuickApprove(program, 'approved')}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      {isId ? 'Setujui' : 'Approve'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs"
+                      onClick={() => void handleQuickApprove(program, 'rejected')}
+                    >
+                      {isId ? 'Tolak' : 'Reject'}
+                    </Button>
+                  </div>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="w-full h-8 text-xs dark:!bg-white/14 dark:!border-white/25 dark:!text-[#f4f7ff] dark:hover:!bg-white/22"
+                  onClick={() => setWorkspaceProgramId(program.id)}
+                >
+                  {isId ? 'Buka Ruang Kerja Program' : 'Open Program Workspace'}
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Button>
               </div>
             </Card>
           );
@@ -1050,8 +1324,8 @@ export function ProgramsView({
               title={dict.programs.noPrograms}
               description={
                 isId
-                  ? 'Buat program kerja pertama Anda untuk mengorganisasi acara dan tugas.'
-                  : 'Create your first work program to organize events and tasks.'
+                  ? 'Buat program kerja pertama Anda untuk mengorganisasi acara, tugas, milestone, dan KPI.'
+                  : 'Create your first work program to organize events, tasks, milestones, and KPIs.'
               }
               actionLabel={dict.programs.newProgram}
               onAction={() => setOpen(true)}
@@ -1067,6 +1341,7 @@ export function ProgramsView({
               onAction={() => {
                 setSearch('');
                 setStatusFilter('all');
+                setShowArchived(false);
               }}
             />
           </div>
@@ -1083,18 +1358,62 @@ export function ProgramsView({
             ) : null}
             <Input label={isId ? 'Nama Program' : 'Program Name'} value={name} onChange={(e) => setName(e.target.value)} />
             <Textarea label={isId ? 'Deskripsi' : 'Description'} value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Textarea label={isId ? 'Latar Belakang' : 'Background'} value={background} onChange={(e) => setBackground(e.target.value)} />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input label={dict.programs.periodLabel} value={period} onChange={(e) => setPeriod(e.target.value)} />
-              <Input label={isId ? 'Nama PIC' : 'PIC Name'} value={picName} onChange={(e) => setPicName(e.target.value)} />
+              <Select
+                label={isId ? 'Divisi Penanggung Jawab' : 'Responsible Division'}
+                value={divisionId}
+                onChange={(e) => setDivisionId(e.target.value)}
+                options={[
+                  { value: '', label: isId ? '— Tanpa divisi —' : '— No division —' },
+                  ...divisions.map((d) => ({ value: d.id, label: d.name })),
+                ]}
+              />
             </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {members.length > 0 ? (
+                <Select
+                  label={isId ? 'Ketua Program (PIC)' : 'Program Chairperson (PIC)'}
+                  value={picUid}
+                  onChange={(e) => {
+                    setPicUid(e.target.value);
+                    const found = members.find((m) => m.id === e.target.value);
+                    if (found) setPicName(found.fullName);
+                  }}
+                  options={members.map((m) => ({ value: m.id, label: m.fullName }))}
+                />
+              ) : (
+                <Input label={isId ? 'Nama PIC' : 'PIC Name'} value={picName} onChange={(e) => setPicName(e.target.value)} />
+              )}
+              <Input
+                label={isId ? 'Estimasi Anggaran' : 'Estimated Budget'}
+                type="number"
+                min={0}
+                value={estimatedBudget}
+                onChange={(e) => setEstimatedBudget(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Input label={isId ? 'Tanggal Mulai' : 'Start Date'} type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+              <Input label={isId ? 'Target Selesai' : 'End Date'} type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+            </div>
+            <Textarea label={isId ? 'Tujuan' : 'Objectives'} value={objectives} onChange={(e) => setObjectives(e.target.value)} />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Input label={isId ? 'Penerima Manfaat Target' : 'Target Beneficiaries'} value={targetBeneficiaries} onChange={(e) => setTargetBeneficiaries(e.target.value)} />
+              <Input label={isId ? 'Output yang Diharapkan' : 'Expected Output'} value={expectedOutput} onChange={(e) => setExpectedOutput(e.target.value)} />
+            </div>
+            <Textarea label={isId ? 'Outcome yang Diharapkan' : 'Expected Outcome'} value={expectedOutcome} onChange={(e) => setExpectedOutcome(e.target.value)} />
+            <Textarea label={isId ? 'Risiko & Strategi Mitigasi' : 'Risks & Mitigation'} value={risksAndMitigation} onChange={(e) => setRisksAndMitigation(e.target.value)} />
             <Select
-              label="Status"
+              label={isId ? 'Status Awal' : 'Initial Status'}
               value={status}
               onChange={(e) => setStatus(e.target.value as ProgramStatus)}
               options={[
-                { value: 'planning', label: dict.programs.planning },
-                { value: 'active', label: dict.programs.active },
-                { value: 'completed', label: dict.programs.completed },
+                { value: 'draft', label: translateStatus('draft') },
+                { value: 'submitted', label: translateStatus('submitted') },
+                { value: 'planned', label: translateStatus('planned') },
+                ...(isOwner ? [{ value: 'approved', label: translateStatus('approved') }] : []),
               ]}
             />
             <div className="flex justify-end gap-2 pt-2">
@@ -1119,18 +1438,51 @@ export function ProgramsView({
             <Textarea label={isId ? 'Deskripsi' : 'Description'} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input label={dict.programs.periodLabel} value={editPeriod} onChange={(e) => setEditPeriod(e.target.value)} />
-              <Input label={isId ? 'Nama PIC' : 'PIC Name'} value={editPicName} onChange={(e) => setEditPicName(e.target.value)} />
+              <Select
+                label={isId ? 'Divisi Penanggung Jawab' : 'Responsible Division'}
+                value={editDivisionId}
+                onChange={(e) => setEditDivisionId(e.target.value)}
+                options={[
+                  { value: '', label: isId ? '— Tanpa divisi —' : '— No division —' },
+                  ...divisions.map((d) => ({ value: d.id, label: d.name })),
+                ]}
+              />
             </div>
-            <Select
-              label="Status"
-              value={editStatus}
-              onChange={(e) => setEditStatus(e.target.value as ProgramStatus)}
-              options={[
-                { value: 'planning', label: dict.programs.planning },
-                { value: 'active', label: dict.programs.active },
-                { value: 'completed', label: dict.programs.completed },
-              ]}
-            />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {members.length > 0 && canManage ? (
+                <Select
+                  label={isId ? 'Ketua Program (PIC)' : 'Program Chairperson (PIC)'}
+                  value={editPicUid}
+                  onChange={(e) => {
+                    setEditPicUid(e.target.value);
+                    const found = members.find((m) => m.id === e.target.value);
+                    if (found) setEditPicName(found.fullName);
+                  }}
+                  options={[
+                    { value: '', label: editPicName || '—' },
+                    ...members.map((m) => ({ value: m.id, label: m.fullName })),
+                  ]}
+                />
+              ) : (
+                <Input label={isId ? 'Nama PIC' : 'PIC Name'} value={editPicName} onChange={(e) => setEditPicName(e.target.value)} />
+              )}
+              <Input
+                label={isId ? 'Estimasi Anggaran' : 'Estimated Budget'}
+                type="number"
+                min={0}
+                value={editEstimatedBudget}
+                onChange={(e) => setEditEstimatedBudget(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Input label={isId ? 'Tanggal Mulai' : 'Start Date'} type="date" value={editStartDate} onChange={(e) => setEditStartDate(e.target.value)} />
+              <Input label={isId ? 'Target Selesai' : 'End Date'} type="date" value={editEndDate} onChange={(e) => setEditEndDate(e.target.value)} />
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              {isId
+                ? `Status saat ini: ${translateStatus(editStatus)}. Gunakan ruang kerja program untuk transisi siklus hidup dengan alasan & riwayat.`
+                : `Current status: ${translateStatus(editStatus)}. Use the program workspace for lifecycle transitions with reasons & history.`}
+            </p>
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" size="sm" disabled={editBusy} onClick={() => setEditingProgram(null)}>{dict.common.cancel}</Button>
               <Button type="submit" variant="primary" size="sm" disabled={editBusy}>
@@ -1140,120 +1492,6 @@ export function ProgramsView({
           </form>
         </SimpleModal>
       ) : null}
-
-      {inspectingProgram ? (() => {
-        const linkedEvents = events.filter((e) => !e.archivedAt && e.programId === inspectingProgram.id);
-        const linkedTasks = tasks.filter(
-          (t) =>
-            matchesTaskProgram(t, inspectingProgram, programs) ||
-            linkedEvents.some((ev) => matchesTaskEvent(t, ev, events)),
-        );
-        const doneCount = linkedTasks.filter((t) => t.status === 'done').length;
-        return (
-          <SimpleModal
-            title={inspectingProgram.name}
-            onClose={() => setInspectingProgram(null)}
-          >
-            <div className="space-y-5">
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <ProgramStatusBadge status={inspectingProgram.status} />
-                  <span className="font-mono text-xs text-[var(--text-muted)]">
-                    {inspectingProgram.period} · PIC: {inspectingProgram.picName}
-                  </span>
-                </div>
-                <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                  {inspectingProgram.description || (isId ? 'Belum ada deskripsi.' : 'No description added yet.')}
-                </p>
-                <ProgressBar
-                  label={isId ? 'Progres Keseluruhan' : 'Overall Progress'}
-                  value={doneCount}
-                  max={Math.max(1, linkedTasks.length)}
-                  tone={inspectingProgram.status === 'completed' ? 'mint' : 'violet'}
-                />
-              </div>
-
-              <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
-                <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
-                  {isId ? 'Acara Terkait' : 'Linked Events'} ({linkedEvents.length})
-                </h3>
-                {linkedEvents.length > 0 ? (
-                  <div className="space-y-2">
-                    {linkedEvents.map((ev) => (
-                      <button
-                        key={ev.id}
-                        type="button"
-                        onClick={() => {
-                          setInspectingProgram(null);
-                          onOpenEvent(ev.id);
-                        }}
-                        className="flex w-full items-center justify-between gap-3 rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)]/60 px-3.5 py-2.5 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                            {ev.name}
-                          </div>
-                          <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                            {formatShortDate(ev.date)} · {ev.location}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <EventStatusBadge status={ev.status} />
-                          <ArrowUpRight className="h-4 w-4 text-[var(--text-muted)]" />
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-[var(--text-muted)]">
-                    {isId
-                      ? 'Belum ada acara terkait. Hubungkan acara melalui modul Acara.'
-                      : 'No events linked yet. Link events from the Events module.'}
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
-                <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
-                  {isId ? 'Tugas Terkait' : 'Related Tasks'} ({linkedTasks.length})
-                </h3>
-                {linkedTasks.length > 0 ? (
-                  <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
-                    {linkedTasks.map((t) => {
-                      const overdue = t.status !== 'done' && Boolean(t.dueDate) && t.dueDate < todayIso;
-                      return (
-                        <div
-                          key={t.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--border-subtle)] px-3 py-2 text-xs"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate font-medium text-[var(--text-primary)]">{t.title}</div>
-                            <div className="font-mono text-[10px] text-[var(--text-muted)]">
-                              {t.picName} · {t.contextName}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {overdue ? (
-                              <Badge tone="pink">{isId ? 'Terlambat' : 'Overdue'}</Badge>
-                            ) : null}
-                            <TaskStatusBadge status={t.status} />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-xs text-[var(--text-muted)]">
-                    {isId
-                      ? 'Belum ada tugas terkait dengan program ini atau acaranya.'
-                      : 'No tasks linked to this program or its events yet.'}
-                  </p>
-                )}
-              </div>
-            </div>
-          </SimpleModal>
-        );
-      })() : null}
 
       <ConfirmDialog
         open={Boolean(confirmDeleteProgram)}
@@ -1794,7 +2032,7 @@ export function EventsView({
         ) : null}
 
         {/* Boxes 1–3: Asymmetric Bento Grid matching mobile reference */}
-        <div className="grid grid-cols-12 gap-3 sm:gap-4">
+        <div className="grid grid-cols-12 gap-2.5 sm:gap-4">
           {/* Box 1: Left tall card spanning 2 rows — Access Layer + Date & Venue */}
           <Card
             variant="hero"
@@ -1838,7 +2076,7 @@ export function EventsView({
           <Card
             variant="violet"
             padding="none"
-            className="col-span-5 lg:col-span-4 flex flex-col justify-between gap-2 p-3.5 sm:p-4 min-w-0"
+            className="col-span-5 lg:col-span-4 flex flex-col justify-between gap-2 p-3 sm:p-4 min-w-0"
           >
             <div className="space-y-1.5">
               <div className="font-mono text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
@@ -1870,26 +2108,26 @@ export function EventsView({
           <Card
             variant="mint"
             padding="none"
-            className="col-span-5 lg:col-span-4 flex flex-col justify-between gap-2 p-3.5 sm:p-4 min-w-0"
+            className="col-span-5 lg:col-span-4 flex flex-col justify-between gap-2 p-3 sm:p-4 min-w-0"
           >
             <div className="font-mono text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
               {isId ? 'Kepanitiaan' : 'Committee'}
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="min-w-0">
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 sm:gap-2">
+              <div className="min-w-0 flex items-baseline justify-between sm:block">
                 <div className="font-display text-lg sm:text-2xl font-bold leading-none tabular-nums text-[var(--text-primary)]">
                   {activeEvent.committeeMembers.length}
                 </div>
-                <div className="mt-1 flex items-center gap-1 text-[10px] sm:text-[11px] text-[var(--text-secondary)]">
+                <div className="sm:mt-1 flex items-center gap-1 text-[10px] sm:text-[11px] text-[var(--text-secondary)]">
                   <Users className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span className="truncate">{isId ? 'Anggota' : 'Members'}</span>
                 </div>
               </div>
-              <div className="min-w-0 border-l border-[var(--border-subtle)] pl-2">
+              <div className="min-w-0 flex items-baseline justify-between border-t border-[var(--border-subtle)] pt-1.5 sm:block sm:border-t-0 sm:border-l sm:pt-0 sm:pl-2">
                 <div className="font-display text-lg sm:text-2xl font-bold leading-none tabular-nums text-[var(--text-primary)]">
                   {eventDivisions.length}
                 </div>
-                <div className="mt-1 flex items-center gap-1 text-[10px] sm:text-[11px] text-[var(--text-secondary)]">
+                <div className="sm:mt-1 flex items-center gap-1 text-[10px] sm:text-[11px] text-[var(--text-secondary)]">
                   <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span className="truncate">{isId ? 'Divisi' : 'Divisions'}</span>
                 </div>
@@ -1898,7 +2136,7 @@ export function EventsView({
           </Card>
 
           {/* Box 4: Full-width middle card — Leader & Program + Add/Edit Event Divisions */}
-          <Card variant="blue" padding="none" className="col-span-12 p-4 sm:p-5 space-y-4 min-w-0">
+          <Card variant="blue" padding="none" className="col-span-12 p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 min-w-0">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="space-y-1 min-w-0">
                 <div className="font-display text-xs sm:text-[13px] font-semibold text-[var(--text-secondary)]">
@@ -2667,21 +2905,26 @@ export function EventsView({
 export function CalendarView({
   events,
   tasks,
+  programs = [],
+  programMilestones = [],
+  members = [],
   organization,
   currentUid,
   onOpenEvent,
+  onOpenProgram,
   onUpdateTask,
   onDeleteTask,
 }: {
   events: CampusEvent[];
   tasks: TaskItem[];
+  programs?: Program[];
+  programMilestones?: ProgramMilestone[];
+  members?: OrganizationMember[];
   organization: Organization;
   currentUid?: string;
   onOpenEvent: (eventId: string) => void;
-  onUpdateTask?: (
-    taskId: string,
-    updates: { status?: TaskStatus; priority?: TaskPriority; description?: string; dueDate?: string },
-  ) => Promise<void>;
+  onOpenProgram?: (programId: string) => void;
+  onUpdateTask?: (taskId: string, updates: TaskUpdatePayload) => Promise<void>;
   onDeleteTask?: (taskId: string) => Promise<void>;
 }) {
   const { dict, language } = useLanguage();
@@ -2695,9 +2938,13 @@ export function CalendarView({
       <CalendarModule
         events={events}
         tasks={tasks}
+        programs={programs}
+        programMilestones={programMilestones}
+        members={members}
         organization={organization}
         currentUid={currentUid}
         onOpenEvent={onOpenEvent}
+        onOpenProgram={onOpenProgram}
         onUpdateTask={onUpdateTask}
         onDeleteTask={onDeleteTask}
       />
@@ -2709,6 +2956,7 @@ export function CalendarView({
 export function DocumentsView(props: {
   documents: DocumentItem[];
   organization: Organization;
+  divisions?: Division[];
   programs: Program[];
   events: CampusEvent[];
   onDocumentsChange: (next: DocumentItem[]) => void;
@@ -3110,37 +3358,108 @@ export function AnnouncementsView({
   );
 }
 
-/* 7. MEMBERS (With Invite Code & Role Management) */
+/* 7. MEMBERS (Full Administrative Directory, Multi-Role Responsibilities & Role History) */
 export function MembersView({
   members,
   divisions,
   organization,
+  programs = [],
+  events = [],
+  tasks = [],
+  roleHistory = [],
   onMembersChange,
+  onDivisionsChange,
   onOrganizationChange,
+  onRoleHistoryChange,
 }: {
   members: OrganizationMember[];
   divisions: Division[];
   organization: Organization;
+  programs?: Program[];
+  events?: CampusEvent[];
+  tasks?: TaskItem[];
+  roleHistory?: RoleHistoryEntry[];
   onMembersChange: (next: OrganizationMember[]) => void;
+  onDivisionsChange?: (next: Division[]) => void;
   onOrganizationChange: (next: Organization) => void;
+  onRoleHistoryChange?: (next: RoleHistoryEntry[]) => void;
 }) {
-  const { user } = useFirebase();
+  const { user, profile } = useFirebase();
   const { dict, language, translateRole, translateStatus, formatShortDate } = useLanguage();
   const { toast } = useToast();
   const isId = language === 'id';
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | OrganizationRole>('all');
+  const [divisionFilter, setDivisionFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'Active' | 'Inactive' | 'Invited'>('all');
   const [copied, setCopied] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [confirmRotateOpen, setConfirmRotateOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
 
-  const isOwner = organization.currentUserRole === 'Organization Owner';
+  // Member profile inspection modal
+  const [inspectMember, setInspectMember] = useState<OrganizationMember | null>(null);
+  const [privateContact, setPrivateContact] = useState<{ email?: string; phone?: string; loading: boolean; restricted: boolean }>({
+    loading: false,
+    restricted: false,
+  });
+
+  // Add / reassign division modal
+  const [assignDivMember, setAssignDivMember] = useState<OrganizationMember | null>(null);
+  const [targetDivisionId, setTargetDivisionId] = useState('');
+  const [assignDivBusy, setAssignDivBusy] = useState(false);
+  const [assignDivError, setAssignDivError] = useState<string | null>(null);
+
+  // Confirm dialogs for activate/deactivate & remove member
+  const [confirmToggleStatus, setConfirmToggleStatus] = useState<OrganizationMember | null>(null);
+  const [confirmRemoveMember, setConfirmRemoveMember] = useState<OrganizationMember | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+
+  const isOwner = isOwnerOrgRole(organization.currentUserRole);
+  const isCore = isCoreOrgRole(organization.currentUserRole);
+  const actorName = profile?.fullName || user?.displayName || 'Admin';
+
+  const openInspectModal = (member: OrganizationMember) => {
+    setInspectMember(member);
+    const canViewPrivateContact = isOwner || member.id === user?.uid;
+    if (!canViewPrivateContact) {
+      setPrivateContact({ loading: false, restricted: true });
+      return;
+    }
+    setPrivateContact({ loading: true, restricted: false });
+    loadMemberPrivateContact(organization.id, member.id)
+      .then((email) => {
+        setPrivateContact({
+          email: email || member.email || undefined,
+          phone: undefined,
+          loading: false,
+          restricted: false,
+        });
+      })
+      .catch(() => {
+        setPrivateContact({ loading: false, restricted: true });
+      });
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return members.filter((m) => {
       if (roleFilter !== 'all' && m.organizationRole !== roleFilter) return false;
+      if (statusFilter !== 'all' && m.status !== statusFilter) return false;
+      if (divisionFilter !== 'all') {
+        if (divisionFilter === '__unassigned__') {
+          const matchesAny = divisions.some(
+            (d) => d.name.trim().toLowerCase() === m.divisionName.trim().toLowerCase(),
+          );
+          if (matchesAny) return false;
+        } else {
+          const targetDiv = divisions.find((d) => d.id === divisionFilter);
+          if (!targetDiv || m.divisionName.trim().toLowerCase() !== targetDiv.name.trim().toLowerCase()) {
+            return false;
+          }
+        }
+      }
       return (
         !q ||
         m.fullName.toLowerCase().includes(q) ||
@@ -3148,7 +3467,7 @@ export function MembersView({
         m.divisionName.toLowerCase().includes(q)
       );
     });
-  }, [members, search, roleFilter]);
+  }, [members, divisions, search, roleFilter, divisionFilter, statusFilter]);
 
   const handleCopyCode = async () => {
     try {
@@ -3185,10 +3504,18 @@ export function MembersView({
   };
 
   const handleRoleChange = async (member: OrganizationMember, role: OrganizationRole) => {
+    if (!user) return;
     setStatusMsg(null);
     try {
-      await updateMemberRole(organization.id, member.id, role, member.fullName);
+      const historyEntry = await updateMemberRole(organization.id, member.id, role, member.fullName, {
+        previousRole: member.organizationRole,
+        actorUid: user.uid,
+        actorName,
+      });
       onMembersChange(members.map((m) => (m.id === member.id ? { ...m, organizationRole: role } : m)));
+      if (historyEntry && onRoleHistoryChange) {
+        onRoleHistoryChange([historyEntry, ...roleHistory]);
+      }
       setStatusMsg(
         isId
           ? `Peran ${member.fullName} diperbarui menjadi ${translateRole(role)}.`
@@ -3206,6 +3533,166 @@ export function MembersView({
       );
     }
   };
+
+  const handleAssignDivisionSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assignDivMember || !user) return;
+    const destDiv = divisions.find((d) => d.id === targetDivisionId);
+    if (!destDiv) {
+      setAssignDivError(isId ? 'Pilih divisi tujuan.' : 'Select a target division.');
+      return;
+    }
+    const prevDiv = divisions.find(
+      (d) => d.name.trim().toLowerCase() === assignDivMember.divisionName.trim().toLowerCase(),
+    );
+    setAssignDivBusy(true);
+    setAssignDivError(null);
+    try {
+      const historyEntry = await reassignMemberDivision(
+        organization.id,
+        assignDivMember.id,
+        prevDiv?.id ?? null,
+        destDiv.id,
+        destDiv.name,
+        { fullName: assignDivMember.fullName, initials: assignDivMember.initials },
+        {
+          fromDivisionName: prevDiv?.name ?? assignDivMember.divisionName,
+          actorUid: user.uid,
+          actorName,
+        },
+      );
+      onMembersChange(
+        members.map((m) => (m.id === assignDivMember.id ? { ...m, divisionName: destDiv.name } : m)),
+      );
+      if (onDivisionsChange) {
+        onDivisionsChange(
+          divisions.map((d) => {
+            if (prevDiv && d.id === prevDiv.id && d.id !== destDiv.id) {
+              return { ...d, memberCount: Math.max(0, d.memberCount - 1) };
+            }
+            if (d.id === destDiv.id && prevDiv?.id !== destDiv.id) {
+              return { ...d, memberCount: d.memberCount + 1 };
+            }
+            return d;
+          }),
+        );
+      }
+      if (historyEntry && onRoleHistoryChange) {
+        onRoleHistoryChange([historyEntry, ...roleHistory]);
+      }
+      setStatusMsg(
+        isId
+          ? `${assignDivMember.fullName} dipindahkan ke divisi ${destDiv.name}.`
+          : `Assigned ${assignDivMember.fullName} to ${destDiv.name}.`,
+      );
+      toast.success(
+        isId ? 'Divisi anggota diperbarui' : 'Member division updated',
+        `${assignDivMember.fullName} → ${destDiv.name}`,
+      );
+      setAssignDivMember(null);
+      setTargetDivisionId('');
+    } catch (err) {
+      setAssignDivError(
+        err instanceof Error
+          ? err.message
+          : isId ? 'Gagal memindahkan divisi.' : 'Unable to reassign division.',
+      );
+    } finally {
+      setAssignDivBusy(false);
+    }
+  };
+
+  const handleToggleStatusConfirm = async () => {
+    if (!confirmToggleStatus || !user) return;
+    const member = confirmToggleStatus;
+    const nextStatus: 'Active' | 'Inactive' = member.status === 'Inactive' ? 'Active' : 'Inactive';
+    setActionBusy(true);
+    setStatusMsg(null);
+    try {
+      const historyEntry = await updateMemberStatus(
+        organization.id,
+        member.id,
+        nextStatus,
+        member.fullName,
+        member.status,
+        { uid: user.uid, name: actorName },
+      );
+      onMembersChange(members.map((m) => (m.id === member.id ? { ...m, status: nextStatus } : m)));
+      if (historyEntry && onRoleHistoryChange) {
+        onRoleHistoryChange([historyEntry, ...roleHistory]);
+      }
+      setConfirmToggleStatus(null);
+      setStatusMsg(
+        isId
+          ? `Status ${member.fullName} diubah menjadi ${translateStatus(nextStatus)}.`
+          : `Updated ${member.fullName}'s status to ${nextStatus}.`,
+      );
+      toast.success(
+        isId ? 'Status keanggotaan diperbarui' : 'Membership status updated',
+        `${member.fullName} → ${translateStatus(nextStatus)}`,
+      );
+    } catch (err) {
+      setStatusMsg(
+        err instanceof Error
+          ? err.message
+          : isId ? 'Gagal mengubah status anggota.' : 'Unable to update membership status.',
+      );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleRemoveMemberConfirm = async () => {
+    if (!confirmRemoveMember || !user) return;
+    const member = confirmRemoveMember;
+    const memberDivIds = divisions
+      .filter((d) => d.name.trim().toLowerCase() === member.divisionName.trim().toLowerCase())
+      .map((d) => d.id);
+    const memberEventIds = events
+      .filter((ev) => ev.committeeMembers.some((cm) => cm.id === member.id))
+      .map((ev) => ev.id);
+
+    setActionBusy(true);
+    setStatusMsg(null);
+    try {
+      await removeOrgMember(
+        organization.id,
+        member.id,
+        member.fullName,
+        memberDivIds,
+        memberEventIds,
+        { uid: user.uid, name: actorName, previousRole: member.organizationRole },
+      );
+      const remaining = members.filter((m) => m.id !== member.id);
+      onMembersChange(remaining);
+      onOrganizationChange({ ...organization, memberCount: remaining.length });
+      if (onDivisionsChange && memberDivIds.length > 0) {
+        onDivisionsChange(
+          divisions.map((d) =>
+            memberDivIds.includes(d.id) ? { ...d, memberCount: Math.max(0, d.memberCount - 1) } : d,
+          ),
+        );
+      }
+      setConfirmRemoveMember(null);
+      setStatusMsg(
+        isId
+          ? `${member.fullName} telah dikeluarkan dari organisasi. Akun Firebase & profil pribadi mereka tetap aman.`
+          : `Removed ${member.fullName} from the organization. Their Firebase account and personal profile were preserved.`,
+      );
+      toast.success(isId ? 'Anggota dikeluarkan' : 'Member removed', member.fullName);
+    } catch (err) {
+      setStatusMsg(
+        err instanceof Error
+          ? err.message
+          : isId ? 'Gagal mengeluarkan anggota.' : 'Unable to remove member.',
+      );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const activeMembersCount = members.filter((m) => m.status === 'Active').length;
+  const inactiveMembersCount = members.filter((m) => m.status === 'Inactive').length;
 
   return (
     <PageContainer
@@ -3242,39 +3729,74 @@ export function MembersView({
       </Card>
 
       {statusMsg ? (
-        <div role="status" className="rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] px-4 py-2.5 text-xs text-[var(--text-primary)]">
-          {statusMsg}
+        <div role="status" className="rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] px-4 py-2.5 text-xs text-[var(--text-primary)] flex items-center justify-between gap-2">
+          <span>{statusMsg}</span>
+          <button type="button" onClick={() => setStatusMsg(null)} aria-label={dict.common.dismiss} className="cursor-pointer">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       ) : null}
 
-      {divisions.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {divisions.slice(0, 4).map((div) => (
-            <Card key={div.id} variant="muted" padding="sm" className="space-y-1">
-              <div className="text-sm font-semibold text-[var(--text-primary)]">{div.name}</div>
-              <p className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
-                {div.memberCount} {isId ? 'anggota' : 'members'} · {isId ? 'Koord' : 'Coord'}: {div.coordinatorName.split(' ')[0]}
-              </p>
-            </Card>
-          ))}
-        </div>
-      ) : null}
+      {/* Summary Cards */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Card variant="muted" padding="sm" className="space-y-0.5">
+          <div className="font-mono text-[10px] uppercase text-[var(--text-muted)]">
+            {isId ? 'Total Anggota' : 'Total Members'}
+          </div>
+          <div className="font-display text-xl font-bold text-[var(--text-primary)] tabular-nums">
+            {members.length}
+          </div>
+        </Card>
+        <Card variant="muted" padding="sm" className="space-y-0.5">
+          <div className="font-mono text-[10px] uppercase text-[var(--text-muted)]">
+            {isId ? 'Aktif' : 'Active'}
+          </div>
+          <div className="font-display text-xl font-bold text-[var(--text-primary)] tabular-nums">
+            {activeMembersCount}
+          </div>
+        </Card>
+        <Card variant="muted" padding="sm" className="space-y-0.5">
+          <div className="font-mono text-[10px] uppercase text-[var(--text-muted)]">
+            {isId ? 'Nonaktif' : 'Inactive'}
+          </div>
+          <div className="font-display text-xl font-bold text-[var(--text-primary)] tabular-nums">
+            {inactiveMembersCount}
+          </div>
+        </Card>
+        <Card variant="muted" padding="sm" className="space-y-0.5">
+          <div className="font-mono text-[10px] uppercase text-[var(--text-muted)]">
+            {isId ? 'Divisi' : 'Divisions'}
+          </div>
+          <div className="font-display text-xl font-bold text-[var(--text-primary)] tabular-nums">
+            {divisions.length}
+          </div>
+        </Card>
+      </div>
 
       <Card variant="default" padding="none">
-        <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-            <ShieldCheck className="h-4 w-4 text-[var(--brand-primary)]" aria-hidden="true" />
-            <span>
-              {isId ? 'Peran Anda:' : 'Your role:'}{' '}
-              <strong className="text-[var(--text-primary)]">{translateRole(organization.currentUserRole)}</strong>
-            </span>
+        <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] p-3.5 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+              <ShieldCheck className="h-4 w-4 text-[var(--brand-primary)]" aria-hidden="true" />
+              <span>
+                {isId ? 'Peran Anda:' : 'Your role:'}{' '}
+                <strong className="text-[var(--text-primary)]">{translateRole(organization.currentUserRole)}</strong>
+              </span>
+            </div>
+            <SearchInput
+              containerClassName="w-full sm:w-64"
+              placeholder={dict.members.searchPlaceholder}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="h-9 text-xs"
+            />
           </div>
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <Select
-              aria-label={isId ? 'Filter anggota berdasarkan peran' : 'Filter members by role'}
+              aria-label={isId ? 'Filter berdasarkan peran' : 'Filter by role'}
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value as 'all' | OrganizationRole)}
-              className="h-9 text-xs sm:w-48"
+              className="h-9 text-xs"
               options={[
                 { value: 'all', label: dict.members.allRoles },
                 { value: 'Organization Owner', label: translateRole('Organization Owner') },
@@ -3285,12 +3807,28 @@ export function MembersView({
                 { value: 'Organization Member', label: translateRole('Organization Member') },
               ]}
             />
-            <SearchInput
-              containerClassName="w-full sm:w-64"
-              placeholder={dict.members.searchPlaceholder}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+            <Select
+              aria-label={isId ? 'Filter berdasarkan divisi' : 'Filter by division'}
+              value={divisionFilter}
+              onChange={(e) => setDivisionFilter(e.target.value)}
               className="h-9 text-xs"
+              options={[
+                { value: 'all', label: isId ? 'Semua Divisi' : 'All Divisions' },
+                ...divisions.map((d) => ({ value: d.id, label: d.name })),
+                { value: '__unassigned__', label: isId ? 'Belum Masuk Divisi' : 'Unassigned' },
+              ]}
+            />
+            <Select
+              aria-label={isId ? 'Filter berdasarkan status' : 'Filter by status'}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | 'Active' | 'Inactive' | 'Invited')}
+              className="h-9 text-xs"
+              options={[
+                { value: 'all', label: isId ? 'Semua Status' : 'All Statuses' },
+                { value: 'Active', label: translateStatus('Active') },
+                { value: 'Inactive', label: translateStatus('Inactive') },
+                { value: 'Invited', label: translateStatus('Invited') },
+              ]}
             />
           </div>
         </div>
@@ -3303,53 +3841,146 @@ export function MembersView({
                 <TableHeaderCell>{dict.members.roleColumn}</TableHeaderCell>
                 <TableHeaderCell>{dict.members.divisionColumn}</TableHeaderCell>
                 <TableHeaderCell>{dict.members.statusColumn}</TableHeaderCell>
+                <TableHeaderCell className="text-right">{dict.common.actions}</TableHeaderCell>
               </tr>
             </TableHead>
             <TableBody>
-              {filtered.map((member) => (
-                <TableRow key={member.id}>
-                  <TableCell className="min-w-[200px]">
-                    <div className="flex items-center gap-2.5">
-                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] font-mono text-[11px] font-bold">
-                        {member.initials}
-                      </span>
-                      <div>
-                        <div className="font-medium text-[var(--text-primary)]">{member.fullName}</div>
-                        <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                          {isId ? 'Bergabung' : 'Joined'} {formatShortDate(member.joinedAt)}
+              {filtered.map((member) => {
+                const resp = computeMemberResponsibilities(member, divisions, programs, events, tasks);
+                const canAdminRow = isOwner && member.id !== user?.uid && member.organizationRole !== 'Organization Owner';
+                return (
+                  <TableRow key={member.id}>
+                    <TableCell className="min-w-[210px]">
+                      <div className="flex items-center gap-2.5">
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] font-mono text-[11px] font-bold">
+                          {member.initials}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-medium text-[var(--text-primary)] truncate">{member.fullName}</div>
+                          <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                            {isId ? 'Bergabung' : 'Joined'} {formatShortDate(member.joinedAt)}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    {isOwner && member.id !== user?.uid ? (
-                      <Select
-                        aria-label={isId ? `Peran untuk ${member.fullName}` : `Role for ${member.fullName}`}
-                        value={member.organizationRole}
-                        onChange={(e) => void handleRoleChange(member, e.target.value as OrganizationRole)}
-                        className="h-8 text-xs"
-                        options={[
-                          { value: 'Organization Member', label: translateRole('Organization Member') },
-                          { value: 'Division Coordinator', label: translateRole('Division Coordinator') },
-                          { value: 'Treasurer', label: translateRole('Treasurer') },
-                          { value: 'Secretary', label: translateRole('Secretary') },
-                          { value: 'Vice Chair', label: translateRole('Vice Chair') },
-                        ]}
-                      />
-                    ) : (
-                      <Badge tone={member.organizationRole === 'Organization Owner' ? 'yellow' : 'neutral'}>
-                        {translateRole(member.organizationRole)}
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-1">
+                        {isOwner && member.id !== user?.uid && member.organizationRole !== 'Organization Owner' ? (
+                          <Select
+                            aria-label={isId ? `Peran untuk ${member.fullName}` : `Role for ${member.fullName}`}
+                            value={member.organizationRole}
+                            onChange={(e) => void handleRoleChange(member, e.target.value as OrganizationRole)}
+                            className="h-8 text-xs min-w-[155px]"
+                            options={[
+                              { value: 'Organization Member', label: translateRole('Organization Member') },
+                              { value: 'Division Coordinator', label: translateRole('Division Coordinator') },
+                              { value: 'Treasurer', label: translateRole('Treasurer') },
+                              { value: 'Secretary', label: translateRole('Secretary') },
+                              { value: 'Vice Chair', label: translateRole('Vice Chair') },
+                            ]}
+                          />
+                        ) : (
+                          <Badge tone={member.organizationRole === 'Organization Owner' ? 'yellow' : 'neutral'}>
+                            {translateRole(member.organizationRole)}
+                          </Badge>
+                        )}
+                        {resp.roleBadges.length > 1 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {resp.roleBadges
+                              .filter((b) => b !== 'Member')
+                              .slice(0, 3)
+                              .map((b) => (
+                                <span
+                                  key={b}
+                                  className="rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-muted)]"
+                                >
+                                  {b}
+                                </span>
+                              ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-xs text-[var(--text-secondary)]">
+                      {member.divisionName}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        tone={
+                          member.status === 'Active'
+                            ? 'mint'
+                            : member.status === 'Inactive'
+                            ? 'neutral'
+                            : 'violet'
+                        }
+                      >
+                        {translateStatus(member.status)}
                       </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-xs text-[var(--text-secondary)]">{member.divisionName}</TableCell>
-                  <TableCell>
-                    <Badge tone={member.status === 'Active' ? 'mint' : 'violet'}>
-                      {translateStatus(member.status)}
-                    </Badge>
-                  </TableCell>
-                </TableRow>
-              ))}
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          title={isId ? 'Profil & Tanggung Jawab' : 'Profile & Responsibilities'}
+                          aria-label={`${isId ? 'Lihat profil' : 'Inspect profile'} ${member.fullName}`}
+                          onClick={() => openInspectModal(member)}
+                          className="p-1.5 rounded-[6px] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                        </button>
+                        {canAdminRow && divisions.length > 0 ? (
+                          <button
+                            type="button"
+                            title={isId ? 'Atur / Pindah Divisi' : 'Assign / Reassign Division'}
+                            aria-label={`${isId ? 'Pindah divisi' : 'Reassign division'} ${member.fullName}`}
+                            onClick={() => {
+                              const currentDiv = divisions.find(
+                                (d) => d.name.trim().toLowerCase() === member.divisionName.trim().toLowerCase(),
+                              );
+                              setAssignDivMember(member);
+                              setTargetDivisionId(currentDiv?.id ?? divisions[0]?.id ?? '');
+                              setAssignDivError(null);
+                            }}
+                            className="p-1.5 rounded-[6px] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+                          >
+                            <ArrowRightLeft className="h-3.5 w-3.5" />
+                          </button>
+                        ) : null}
+                        {canAdminRow ? (
+                          <>
+                            <button
+                              type="button"
+                              title={
+                                member.status === 'Inactive'
+                                  ? isId ? 'Aktifkan Anggota' : 'Activate Member'
+                                  : isId ? 'Nonaktifkan Anggota' : 'Deactivate Member'
+                              }
+                              aria-label={`${member.status === 'Inactive' ? 'Activate' : 'Deactivate'} ${member.fullName}`}
+                              onClick={() => setConfirmToggleStatus(member)}
+                              className="p-1.5 rounded-[6px] border border-[var(--border-default)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+                            >
+                              {member.status === 'Inactive' ? (
+                                <UserCheck className="h-3.5 w-3.5 text-[var(--status-done-text)]" />
+                              ) : (
+                                <UserX className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              title={isId ? 'Keluarkan dari Organisasi' : 'Remove from Organization'}
+                              aria-label={`${isId ? 'Keluarkan' : 'Remove'} ${member.fullName}`}
+                              onClick={() => setConfirmRemoveMember(member)}
+                              className="p-1.5 rounded-[6px] border border-[var(--border-default)] text-[var(--status-high-text)] hover:border-[var(--status-high-border)] hover:bg-[var(--status-high-bg)] cursor-pointer"
+                            >
+                              <UserMinus className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </TableContainer>
         ) : (
@@ -3359,15 +3990,314 @@ export function MembersView({
               title={dict.members.noMembers}
               description={
                 isId
-                  ? 'Hapus kata kunci pencarian untuk melihat seluruh anggota direktori.'
-                  : 'Clear the search input to view all directory members.'
+                  ? 'Hapus filter atau kata kunci pencarian untuk melihat seluruh anggota.'
+                  : 'Clear filters or the search input to view all directory members.'
               }
-              actionLabel={isId ? 'Reset Pencarian' : 'Reset Search'}
-              onAction={() => setSearch('')}
+              actionLabel={isId ? 'Reset Filter' : 'Reset Filters'}
+              onAction={() => {
+                setSearch('');
+                setRoleFilter('all');
+                setDivisionFilter('all');
+                setStatusFilter('all');
+              }}
             />
           </div>
         )}
       </Card>
+
+      {/* Role Assignment History (Append-Only Audit Trail) */}
+      <Card variant="default" padding="md" className="space-y-3">
+        <button
+          type="button"
+          onClick={() => setShowHistory((prev) => !prev)}
+          className="flex w-full items-center justify-between gap-2 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-2">
+            <History className="h-4 w-4 text-[var(--brand-primary)]" />
+            <h2 className="font-display text-base font-bold">
+              {isCore
+                ? isId ? 'Riwayat Perubahan Peran & Status' : 'Role & Status Assignment History'
+                : isId ? 'Riwayat Peran Anda' : 'Your Role History'}
+            </h2>
+            <Badge tone="neutral">{roleHistory.length}</Badge>
+          </div>
+          <span className="font-mono text-xs text-[var(--text-muted)]">
+            {showHistory ? (isId ? 'Sembunyikan' : 'Hide') : (isId ? 'Tampilkan' : 'Show')}
+          </span>
+        </button>
+
+        {showHistory ? (
+          roleHistory.length === 0 ? (
+            <p className="text-xs text-[var(--text-muted)] pt-1">
+              {isId
+                ? 'Belum ada perubahan peran atau status yang tercatat.'
+                : 'No role or membership status changes have been recorded yet.'}
+            </p>
+          ) : (
+            <div className="space-y-2 pt-1 max-h-72 overflow-y-auto">
+              {roleHistory.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex flex-col gap-1 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/45 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <span className="font-semibold text-[var(--text-primary)]">{entry.targetName}</span>{' '}
+                    <span className="text-[var(--text-muted)]">
+                      {entry.previousRole} → <strong className="text-[var(--text-primary)]">{entry.newRole}</strong>
+                    </span>
+                    {entry.scopeName ? (
+                      <span className="ml-1.5 font-mono text-[10px] text-[var(--text-muted)]">
+                        ({entry.scopeName})
+                      </span>
+                    ) : null}
+                    {entry.note ? (
+                      <div className="text-[11px] text-[var(--text-muted)]">{entry.note}</div>
+                    ) : null}
+                  </div>
+                  <div className="font-mono text-[10px] text-[var(--text-muted)] shrink-0">
+                    {entry.actorName} · {formatShortDate(entry.createdAt)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        ) : null}
+      </Card>
+
+      {/* Inspect Member Profile & Contextual Responsibilities Modal */}
+      {inspectMember ? (
+        <SimpleModal
+          title={inspectMember.fullName}
+          onClose={() => setInspectMember(null)}
+        >
+          {(() => {
+            const resp = computeMemberResponsibilities(
+              inspectMember,
+              divisions,
+              programs,
+              events,
+              tasks,
+            );
+            const memberHistory = roleHistory.filter((h) => h.targetUid === inspectMember.id);
+            return (
+              <div className="space-y-4">
+                <div className="flex items-center gap-3">
+                  <UserAvatar
+                    name={inspectMember.fullName}
+                    initials={inspectMember.initials}
+                    size="md"
+                    tone={resp.isOwner ? 'pink' : resp.isCoreOfficer ? 'violet' : 'mint'}
+                  />
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap gap-1.5">
+                      {resp.roleBadges.map((badge) => (
+                        <Badge
+                          key={badge}
+                          tone={badge === 'Organization Owner' ? 'yellow' : badge === 'Core Officer' ? 'violet' : 'mint'}
+                        >
+                          {badge}
+                        </Badge>
+                      ))}
+                    </div>
+                    <p className="font-mono text-[11px] text-[var(--text-muted)]">
+                      {translateStatus(inspectMember.status)} · {inspectMember.divisionName} ·{' '}
+                      {isId ? 'Bergabung' : 'Joined'} {formatShortDate(inspectMember.joinedAt)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Authorized private contact */}
+                <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 p-3 space-y-1">
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                    <Mail className="h-3 w-3" />
+                    {isId ? 'Kontak Pribadi (Terbatas)' : 'Private Contact (Authorized Only)'}
+                  </div>
+                  {privateContact.loading ? (
+                    <p className="text-xs text-[var(--text-muted)]">{dict.common.loading}</p>
+                  ) : privateContact.restricted ? (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {isId
+                        ? 'Hanya Pemilik Organisasi atau anggota bersangkutan yang dapat melihat kontak pribadi.'
+                        : 'Only the Organization Owner or the member themselves can view private contact info.'}
+                    </p>
+                  ) : (
+                    <div className="text-xs text-[var(--text-primary)] space-y-0.5">
+                      <div>{privateContact.email || (isId ? 'Email tidak tersedia' : 'No email recorded')}</div>
+                      {privateContact.phone ? <div className="font-mono text-[11px] text-[var(--text-muted)]">{privateContact.phone}</div> : null}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-[8px] border border-[var(--border-subtle)] p-2.5">
+                    <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                      {isId ? 'Divisi Dikoordinasikan' : 'Coordinated Divisions'}
+                    </div>
+                    <div className="font-semibold text-[var(--text-primary)] mt-0.5">
+                      {resp.coordinatedDivisions.length > 0
+                        ? resp.coordinatedDivisions.map((d) => d.name).join(', ')
+                        : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-[8px] border border-[var(--border-subtle)] p-2.5">
+                    <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                      {isId ? 'Program Dipimpin' : 'Chaired Programs'}
+                    </div>
+                    <div className="font-semibold text-[var(--text-primary)] mt-0.5">
+                      {resp.chairedPrograms.length > 0
+                        ? resp.chairedPrograms.map((p) => p.name).join(', ')
+                        : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-[8px] border border-[var(--border-subtle)] p-2.5">
+                    <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                      {isId ? 'Acara & Panitia' : 'Events & Committee'}
+                    </div>
+                    <div className="font-semibold text-[var(--text-primary)] mt-0.5">
+                      {resp.committeeEvents.length} {isId ? 'acara' : 'events'}
+                    </div>
+                  </div>
+                  <div className="rounded-[8px] border border-[var(--border-subtle)] p-2.5">
+                    <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                      {isId ? 'Tugas Ditugaskan' : 'Assigned Tasks'}
+                    </div>
+                    <div className="font-semibold text-[var(--text-primary)] mt-0.5">
+                      {resp.assignedTasks.length} {isId ? 'tugas' : 'tasks'}
+                    </div>
+                  </div>
+                </div>
+
+                {!resp.hasOrgWideAdminAccess && resp.coordinatedDivisions.length > 0 ? (
+                  <p className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                    {isId
+                      ? 'Peran Koordinator Divisi bersifat kontekstual dan tidak memberikan hak akses admin ke seluruh organisasi.'
+                      : 'Division Coordinator access is scoped to assigned divisions and does not grant organization-wide admin privileges.'}
+                  </p>
+                ) : null}
+
+                {memberHistory.length > 0 ? (
+                  <div className="space-y-1.5">
+                    <div className="font-mono text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                      {isId ? 'Riwayat Peran' : 'Role History'}
+                    </div>
+                    <div className="space-y-1 max-h-36 overflow-y-auto">
+                      {memberHistory.slice(0, 6).map((h) => (
+                        <div key={h.id} className="rounded-[6px] border border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px]">
+                          <span className="text-[var(--text-muted)]">{h.previousRole} → </span>
+                          <span className="font-medium text-[var(--text-primary)]">{h.newRole}</span>
+                          <span className="ml-1.5 font-mono text-[9px] text-[var(--text-muted)]">
+                            {formatShortDate(h.createdAt)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="flex justify-end pt-2">
+                  <Button variant="outline" size="sm" onClick={() => setInspectMember(null)}>
+                    {dict.common.close}
+                  </Button>
+                </div>
+              </div>
+            );
+          })()}
+        </SimpleModal>
+      ) : null}
+
+      {/* Add / Reassign Division Modal */}
+      {assignDivMember ? (
+        <SimpleModal
+          title={
+            isId
+              ? `Atur Divisi · ${assignDivMember.fullName}`
+              : `Assign Division · ${assignDivMember.fullName}`
+          }
+          onClose={() => {
+            if (!assignDivBusy) setAssignDivMember(null);
+          }}
+        >
+          <form onSubmit={(e) => void handleAssignDivisionSubmit(e)} className="space-y-4">
+            <p className="text-xs text-[var(--text-muted)]">
+              {isId
+                ? `Divisi saat ini: ${assignDivMember.divisionName}`
+                : `Current division: ${assignDivMember.divisionName}`}
+            </p>
+            <Select
+              label={isId ? 'Divisi Tujuan' : 'Target Division'}
+              value={targetDivisionId}
+              onChange={(e) => setTargetDivisionId(e.target.value)}
+              options={[
+                { value: '', label: isId ? '— Pilih divisi —' : '— Select division —' },
+                ...divisions.map((d) => ({ value: d.id, label: d.name })),
+              ]}
+            />
+            {assignDivError ? (
+              <div role="alert" className="rounded-[8px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)] px-3 py-2 text-xs text-[var(--status-high-text)]">
+                {assignDivError}
+              </div>
+            ) : null}
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" size="sm" disabled={assignDivBusy} onClick={() => setAssignDivMember(null)}>
+                {dict.common.cancel}
+              </Button>
+              <Button type="submit" variant="primary" size="sm" disabled={assignDivBusy || !targetDivisionId}>
+                {assignDivBusy ? dict.common.saving : isId ? 'Simpan Divisi' : 'Save Division'}
+              </Button>
+            </div>
+          </form>
+        </SimpleModal>
+      ) : null}
+
+      <ConfirmDialog
+        open={Boolean(confirmToggleStatus)}
+        title={
+          confirmToggleStatus?.status === 'Inactive'
+            ? isId ? 'Aktifkan Kembali Anggota?' : 'Reactivate Member?'
+            : isId ? 'Nonaktifkan Keanggotaan?' : 'Deactivate Membership?'
+        }
+        description={
+          confirmToggleStatus
+            ? confirmToggleStatus.status === 'Inactive'
+              ? isId
+                ? `${confirmToggleStatus.fullName} akan ditandai Aktif kembali di organisasi.`
+                : `${confirmToggleStatus.fullName} will be marked Active again in the organization.`
+              : isId
+              ? `${confirmToggleStatus.fullName} akan ditandai Nonaktif. Catatan historis dan akun Firebase mereka tetap aman.`
+              : `${confirmToggleStatus.fullName} will be marked Inactive. Historical records and their Firebase account are preserved.`
+            : ''
+        }
+        confirmLabel={
+          confirmToggleStatus?.status === 'Inactive'
+            ? isId ? 'Aktifkan' : 'Activate'
+            : isId ? 'Nonaktifkan' : 'Deactivate'
+        }
+        tone="warning"
+        busy={actionBusy}
+        onConfirm={() => void handleToggleStatusConfirm()}
+        onCancel={() => {
+          if (!actionBusy) setConfirmToggleStatus(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmRemoveMember)}
+        title={isId ? 'Keluarkan Anggota dari Organisasi?' : 'Remove Member from Organization?'}
+        description={
+          confirmRemoveMember
+            ? isId
+              ? `${confirmRemoveMember.fullName} akan dikeluarkan dari organisasi, divisi, dan kepanitiaan acara. Akun Firebase serta profil pribadi mereka TIDAK akan dihapus.`
+              : `${confirmRemoveMember.fullName} will be removed from this organization, its divisions, and event committees. Their Firebase account and personal profile will NOT be deleted.`
+            : ''
+        }
+        confirmLabel={isId ? 'Keluarkan Anggota' : 'Remove Member'}
+        tone="danger"
+        busy={actionBusy}
+        onConfirm={() => void handleRemoveMemberConfirm()}
+        onCancel={() => {
+          if (!actionBusy) setConfirmRemoveMember(null);
+        }}
+      />
 
       <ConfirmDialog
         open={confirmRotateOpen}
@@ -3389,26 +4319,51 @@ export function MembersView({
   );
 }
 
-/* 8. ORGANIZATION SETTINGS */
+/* 8. ORGANIZATION SETTINGS (Extended Profile + Owner-Only Danger Zone) */
 export function SettingsView({
   organization,
+  members = [],
   onOrganizationChange,
+  onOwnershipTransferred,
+  onOrganizationDeleted,
 }: {
   organization: Organization;
+  members?: OrganizationMember[];
   onOrganizationChange: (next: Organization) => void;
+  onOwnershipTransferred?: (nextOwnerUid: string) => void;
+  onOrganizationDeleted?: (orgId: string) => void;
 }) {
-  const { dict, language } = useLanguage();
+  const { user, profile } = useFirebase();
+  const { dict, language, translateRole } = useLanguage();
   const { toast } = useToast();
   const isId = language === 'id';
   const [name, setName] = useState(organization.name);
+  const [shortName, setShortName] = useState(organization.shortName);
+  const [orgType, setOrgType] = useState(organization.type);
+  const [accentTone, setAccentTone] = useState<'violet' | 'pink' | 'mint'>(organization.accentTone);
   const [period, setPeriod] = useState(organization.period);
   const [description, setDescription] = useState(organization.description);
   const [contactEmail, setContactEmail] = useState(organization.contactEmail ?? '');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
+  // Danger Zone state
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferTargetUid, setTransferTargetUid] = useState('');
+  const [transferConfirmText, setTransferConfirmText] = useState('');
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferError, setTransferError] = useState<string | null>(null);
+
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   useEffect(() => {
     setName(organization.name);
+    setShortName(organization.shortName);
+    setOrgType(organization.type);
+    setAccentTone(organization.accentTone);
     setPeriod(organization.period);
     setDescription(organization.description);
     setContactEmail(organization.contactEmail ?? '');
@@ -3416,6 +4371,9 @@ export function SettingsView({
   }, [
     organization.id,
     organization.name,
+    organization.shortName,
+    organization.type,
+    organization.accentTone,
     organization.period,
     organization.description,
     organization.contactEmail,
@@ -3431,6 +4389,10 @@ export function SettingsView({
       ? isId ? 'Masukkan format alamat email yang valid.' : 'Enter a valid email address format.'
       : undefined;
 
+  const eligibleTransferTargets = members.filter(
+    (m) => m.id !== (organization.ownerUid || user?.uid) && m.status === 'Active',
+  );
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isOwner) return;
@@ -3445,6 +4407,9 @@ export function SettingsView({
         organization.id,
         {
           name,
+          shortName: shortName.trim() || organization.shortName,
+          type: orgType.trim() || organization.type,
+          accentTone,
           period,
           description,
           contactEmail,
@@ -3457,6 +4422,9 @@ export function SettingsView({
       onOrganizationChange({
         ...organization,
         name: name.trim(),
+        shortName: shortName.trim() || organization.shortName,
+        type: orgType.trim() || organization.type,
+        accentTone,
         period: period.trim(),
         description: description.trim(),
         contactEmail: contactEmail.trim(),
@@ -3474,71 +4442,350 @@ export function SettingsView({
     }
   };
 
+  const handleTransferSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOwner || !user) return;
+    const targetMember = members.find((m) => m.id === transferTargetUid);
+    const validation = validateTransferOwnership(
+      organization.ownerUid || user.uid,
+      targetMember,
+      transferConfirmText,
+    );
+    if (!validation.valid || !targetMember) {
+      setTransferError(validation.reason || (isId ? 'Input tidak valid.' : 'Invalid transfer input.'));
+      return;
+    }
+    setTransferBusy(true);
+    setTransferError(null);
+    try {
+      await transferOrganizationOwnership(
+        organization.id,
+        { uid: user.uid, fullName: profile?.fullName || user.displayName || 'Owner' },
+        targetMember,
+      );
+      onOrganizationChange({
+        ...organization,
+        ownerUid: targetMember.id,
+        currentUserRole: 'Vice Chair',
+      });
+      onOwnershipTransferred?.(targetMember.id);
+      setTransferOpen(false);
+      setTransferTargetUid('');
+      setTransferConfirmText('');
+      toast.success(
+        isId ? 'Kepemilikan berhasil dipindahkan' : 'Ownership transferred',
+        `${targetMember.fullName} → ${isId ? 'Pemilik Organisasi' : 'Organization Owner'}`,
+      );
+    } catch (err) {
+      setTransferError(
+        err instanceof Error
+          ? err.message
+          : isId ? 'Gagal memindahkan kepemilikan.' : 'Unable to transfer ownership.',
+      );
+    } finally {
+      setTransferBusy(false);
+    }
+  };
+
+  const handleDeleteOrgSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOwner || !user) return;
+    if (deleteConfirmText.trim() !== organization.name.trim()) {
+      setDeleteError(
+        isId
+          ? `Ketik persis "${organization.name}" untuk mengonfirmasi.`
+          : `Type exactly "${organization.name}" to confirm.`,
+      );
+      return;
+    }
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      await deleteOrganizationWorkspace(organization.id, {
+        inviteCode: organization.inviteCode || undefined,
+        ownerUid: user.uid,
+      });
+      toast.success(isId ? 'Organisasi dihapus' : 'Organization deleted', organization.name);
+      onOrganizationDeleted?.(organization.id);
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error
+          ? err.message
+          : isId ? 'Gagal menghapus organisasi.' : 'Unable to delete organization.',
+      );
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
   return (
     <PageContainer
       meta={`${organization.name} · ${isId ? 'Konfigurasi' : 'Configuration'}`}
       title={dict.settings.title}
       description={isOwner ? dict.settings.subtitle : dict.settings.ownerOnlyNote}
     >
-      <Card variant="default" padding="lg" className="max-w-2xl">
-        <form onSubmit={(e) => void handleSave(e)} className="space-y-5" noValidate>
-          <Input
-            label={dict.settings.orgName}
-            value={name}
-            disabled={!isOwner}
-            onChange={(e) => { setName(e.target.value); setMessage(null); }}
-            error={nameError}
-          />
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+      <div className="space-y-6 max-w-2xl">
+        <Card variant="default" padding="lg">
+          <form onSubmit={(e) => void handleSave(e)} className="space-y-5" noValidate>
             <Input
-              label={dict.settings.period}
-              value={period}
+              label={dict.settings.orgName}
+              value={name}
               disabled={!isOwner}
-              onChange={(e) => { setPeriod(e.target.value); setMessage(null); }}
+              onChange={(e) => { setName(e.target.value); setMessage(null); }}
+              error={nameError}
             />
-            <Input
-              label={dict.settings.contactEmail}
-              type="email"
-              value={contactEmail}
-              disabled={!isOwner}
-              onChange={(e) => { setContactEmail(e.target.value); setMessage(null); }}
-              error={emailError}
-            />
-          </div>
-          <Textarea
-            label={dict.settings.description}
-            value={description}
-            disabled={!isOwner}
-            onChange={(e) => { setDescription(e.target.value); setMessage(null); }}
-          />
-          {message ? (
-            <div role="status" className="rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]">
-              {message}
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              <Input
+                label={isId ? 'Nama Singkat / Akronim' : 'Short Name / Acronym'}
+                value={shortName}
+                disabled={!isOwner}
+                onChange={(e) => { setShortName(e.target.value); setMessage(null); }}
+                placeholder="e.g. HMPS"
+              />
+              <Input
+                label={isId ? 'Jenis Organisasi' : 'Organization Type'}
+                value={orgType}
+                disabled={!isOwner}
+                onChange={(e) => { setOrgType(e.target.value); setMessage(null); }}
+                placeholder="Student Organization"
+              />
             </div>
-          ) : null}
-          {isOwner ? (
-            <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-subtle)] pt-4">
-              <Button type="submit" variant="primary" size="md" disabled={saving}>
-                {saving ? (isId ? 'Menyimpan...' : 'Saving...') : dict.settings.saveSettings}
-              </Button>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              <Input
+                label={dict.settings.period}
+                value={period}
+                disabled={!isOwner}
+                onChange={(e) => { setPeriod(e.target.value); setMessage(null); }}
+              />
+              <Input
+                label={dict.settings.contactEmail}
+                type="email"
+                value={contactEmail}
+                disabled={!isOwner}
+                onChange={(e) => { setContactEmail(e.target.value); setMessage(null); }}
+                error={emailError}
+              />
+            </div>
+            <div className="space-y-2">
+              <div className="text-xs font-medium text-[var(--text-secondary)]">
+                {dict.settings.accentTone}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {(['violet', 'pink', 'mint'] as const).map((tone) => {
+                  const active = accentTone === tone;
+                  const swatch =
+                    tone === 'violet'
+                      ? 'bg-[#6d4fd6]'
+                      : tone === 'pink'
+                      ? 'bg-[#e8558a]'
+                      : 'bg-[#3db39f]';
+                  const label =
+                    tone === 'violet'
+                      ? 'Cosmic Violet'
+                      : tone === 'pink'
+                      ? 'Nebula Pink'
+                      : 'Orbital Mint';
+                  return (
+                    <button
+                      key={tone}
+                      type="button"
+                      disabled={!isOwner}
+                      onClick={() => { setAccentTone(tone); setMessage(null); }}
+                      className={`inline-flex items-center gap-2 rounded-[10px] border px-3 py-2 text-xs font-medium cursor-pointer transition-colors ${
+                        active
+                          ? 'border-[var(--border-strong)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)]'
+                          : 'border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                      } disabled:opacity-60 disabled:cursor-not-allowed`}
+                    >
+                      <span className={`h-3.5 w-3.5 rounded-full ${swatch}`} aria-hidden="true" />
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <Textarea
+              label={dict.settings.description}
+              value={description}
+              disabled={!isOwner}
+              onChange={(e) => { setDescription(e.target.value); setMessage(null); }}
+            />
+            {message ? (
+              <div role="status" className="rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]">
+                {message}
+              </div>
+            ) : null}
+            {isOwner ? (
+              <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-subtle)] pt-4">
+                <Button type="submit" variant="primary" size="md" disabled={saving}>
+                  {saving ? (isId ? 'Menyimpan...' : 'Saving...') : dict.settings.saveSettings}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="md"
+                  onClick={() => {
+                    setName(organization.name);
+                    setShortName(organization.shortName);
+                    setOrgType(organization.type);
+                    setAccentTone(organization.accentTone);
+                    setPeriod(organization.period);
+                    setDescription(organization.description);
+                    setContactEmail(organization.contactEmail ?? '');
+                    setMessage(null);
+                  }}
+                >
+                  {isId ? 'Atur Ulang' : 'Reset'}
+                </Button>
+              </div>
+            ) : null}
+          </form>
+        </Card>
+
+        {isOwner ? (
+          <Card variant="default" padding="lg" className="border-[var(--status-high-border)] space-y-4">
+            <div className="flex items-center gap-2 text-[var(--status-high-text)]">
+              <AlertTriangle className="h-4 w-4" />
+              <h2 className="font-display text-base font-bold">
+                {isId ? 'Zona Berbahaya' : 'Danger Zone'}
+              </h2>
+            </div>
+
+            <div className="flex flex-col gap-3 rounded-[10px] border border-[var(--border-subtle)] p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-0.5">
+                <div className="text-sm font-semibold text-[var(--text-primary)]">
+                  {isId ? 'Pindahkan Kepemilikan Organisasi' : 'Transfer Organization Ownership'}
+                </div>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {isId
+                    ? 'Serahkan peran Pemilik ke anggota aktif lain. Peran Anda akan menjadi Wakil Ketua.'
+                    : 'Hand off the Owner role to another active member. You will become Vice Chair.'}
+                </p>
+              </div>
               <Button
-                type="button"
                 variant="outline"
-                size="md"
+                size="sm"
+                disabled={eligibleTransferTargets.length === 0}
                 onClick={() => {
-                  setName(organization.name);
-                  setPeriod(organization.period);
-                  setDescription(organization.description);
-                  setContactEmail(organization.contactEmail ?? '');
-                  setMessage(null);
+                  setTransferTargetUid('');
+                  setTransferConfirmText('');
+                  setTransferError(null);
+                  setTransferOpen(true);
                 }}
               >
-                {isId ? 'Atur Ulang' : 'Reset'}
+                {isId ? 'Pindahkan' : 'Transfer'}
               </Button>
             </div>
-          ) : null}
-        </form>
-      </Card>
+
+            <div className="flex flex-col gap-3 rounded-[10px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)]/40 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-0.5">
+                <div className="text-sm font-semibold text-[var(--status-high-text)]">
+                  {isId ? 'Hapus Ruang Kerja Organisasi' : 'Delete Organization Workspace'}
+                </div>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {isId
+                    ? 'Menghapus data utama organisasi dan kode undangan. Sebagian arsip subkoleksi mungkin perlu dibersihkan terpisah.'
+                    : 'Deletes the root organization record and invite code. Nested subcollection archives may require separate cleanup.'}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setDeleteConfirmText('');
+                  setDeleteError(null);
+                  setDeleteOpen(true);
+                }}
+                className="border-[var(--status-high-border)] text-[var(--status-high-text)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {isId ? 'Hapus' : 'Delete'}
+              </Button>
+            </div>
+          </Card>
+        ) : null}
+      </div>
+
+      {transferOpen ? (
+        <SimpleModal
+          title={isId ? 'Pindahkan Kepemilikan' : 'Transfer Ownership'}
+          onClose={() => { if (!transferBusy) setTransferOpen(false); }}
+        >
+          <form onSubmit={(e) => void handleTransferSubmit(e)} className="space-y-4">
+            <Select
+              label={isId ? 'Pilih Pemilik Baru (Aktif)' : 'Select New Owner (Active)'}
+              value={transferTargetUid}
+              onChange={(e) => setTransferTargetUid(e.target.value)}
+              options={[
+                { value: '', label: isId ? '— Pilih anggota aktif —' : '— Select active member —' },
+                ...eligibleTransferTargets.map((m) => ({
+                  value: m.id,
+                  label: `${m.fullName} (${translateRole(m.organizationRole)})`,
+                })),
+              ]}
+            />
+            <Input
+              label={isId ? 'Ketik TRANSFER untuk konfirmasi' : 'Type TRANSFER to confirm'}
+              value={transferConfirmText}
+              onChange={(e) => setTransferConfirmText(e.target.value)}
+              placeholder="TRANSFER"
+            />
+            {transferError ? (
+              <div role="alert" className="rounded-[8px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)] px-3 py-2 text-xs text-[var(--status-high-text)]">
+                {transferError}
+              </div>
+            ) : null}
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" size="sm" disabled={transferBusy} onClick={() => setTransferOpen(false)}>
+                {dict.common.cancel}
+              </Button>
+              <Button type="submit" variant="primary" size="sm" disabled={transferBusy || !transferTargetUid}>
+                {transferBusy ? dict.common.saving : isId ? 'Konfirmasi Transfer' : 'Confirm Transfer'}
+              </Button>
+            </div>
+          </form>
+        </SimpleModal>
+      ) : null}
+
+      {deleteOpen ? (
+        <SimpleModal
+          title={isId ? 'Hapus Organisasi?' : 'Delete Organization?'}
+          onClose={() => { if (!deleteBusy) setDeleteOpen(false); }}
+        >
+          <form onSubmit={(e) => void handleDeleteOrgSubmit(e)} className="space-y-4">
+            <p className="text-xs text-[var(--text-secondary)]">
+              {isId
+                ? `Tindakan ini tidak dapat dibatalkan. Ketik nama organisasi persis "${organization.name}" untuk menghapus.`
+                : `This action cannot be undone. Type the exact organization name "${organization.name}" to delete.`}
+            </p>
+            <Input
+              label={isId ? 'Konfirmasi Nama Organisasi' : 'Confirm Organization Name'}
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder={organization.name}
+            />
+            {deleteError ? (
+              <div role="alert" className="rounded-[8px] border border-[var(--status-high-border)] bg-[var(--status-high-bg)] px-3 py-2 text-xs text-[var(--status-high-text)]">
+                {deleteError}
+              </div>
+            ) : null}
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" size="sm" disabled={deleteBusy} onClick={() => setDeleteOpen(false)}>
+                {dict.common.cancel}
+              </Button>
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                disabled={deleteBusy || deleteConfirmText.trim() !== organization.name.trim()}
+                className="border-[var(--status-high-border)] bg-[var(--status-high-bg)] text-[var(--status-high-text)]"
+              >
+                {deleteBusy ? dict.common.saving : isId ? 'Hapus Permanen' : 'Delete Permanently'}
+              </Button>
+            </div>
+          </form>
+        </SimpleModal>
+      ) : null}
     </PageContainer>
   );
 }
@@ -3596,7 +4843,7 @@ export function ProfileView({
       title={dict.profile.title}
       description={dict.profile.subtitle}
     >
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
         <Card variant="default" padding="md" className="space-y-4">
           <div className="flex items-center gap-4">
             <UserAvatar

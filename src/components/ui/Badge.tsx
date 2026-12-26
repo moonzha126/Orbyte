@@ -1,12 +1,19 @@
 import React from 'react';
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
   CheckCircle2,
   Circle,
   Clock,
   Eye,
+  FileEdit,
   Minus,
+  PauseCircle,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  XCircle,
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import type { EventStatus, ProgramStatus, TaskPriority, TaskStatus } from '../../types/campus';
@@ -74,6 +81,12 @@ export function TaskStatusBadge({ status }: { status: TaskStatus }) {
           {translateStatus('in_review')}
         </Badge>
       );
+    case 'revision_required':
+      return (
+        <Badge tone="pink" icon={<RotateCcw className="h-3 w-3" />}>
+          {translateStatus('revision_required')}
+        </Badge>
+      );
     case 'done':
       return (
         <Badge tone="mint" icon={<CheckCircle2 className="h-3 w-3" />}>
@@ -110,22 +123,72 @@ export function PriorityBadge({ priority }: { priority: TaskPriority }) {
 export function ProgramStatusBadge({ status }: { status: ProgramStatus }) {
   const { translateStatus } = useLanguage();
   switch (status) {
-    case 'active':
+    case 'draft':
       return (
-        <Badge tone="violet" icon={<CheckCircle2 className="h-3 w-3" />}>
-          {translateStatus('active')}
+        <Badge tone="neutral" icon={<FileEdit className="h-3 w-3" />}>
+          {translateStatus('draft')}
+        </Badge>
+      );
+    case 'submitted':
+      return (
+        <Badge tone="blue" icon={<Send className="h-3 w-3" />}>
+          {translateStatus('submitted')}
+        </Badge>
+      );
+    case 'approved':
+      return (
+        <Badge tone="mint" icon={<ShieldCheck className="h-3 w-3" />}>
+          {translateStatus('approved')}
+        </Badge>
+      );
+    case 'rejected':
+      return (
+        <Badge tone="pink" icon={<XCircle className="h-3 w-3" />}>
+          {translateStatus('rejected')}
         </Badge>
       );
     case 'planning':
+    case 'planned':
       return (
         <Badge tone="amber" icon={<Clock className="h-3 w-3" />}>
-          {translateStatus('planning')}
+          {translateStatus('planned')}
+        </Badge>
+      );
+    case 'active':
+    case 'in_progress':
+      return (
+        <Badge tone="violet" icon={<Clock className="h-3 w-3" />}>
+          {translateStatus('in_progress')}
+        </Badge>
+      );
+    case 'at_risk':
+      return (
+        <Badge tone="pink" icon={<AlertTriangle className="h-3 w-3" />}>
+          {translateStatus('at_risk')}
+        </Badge>
+      );
+    case 'on_hold':
+      return (
+        <Badge tone="amber" icon={<PauseCircle className="h-3 w-3" />}>
+          {translateStatus('on_hold')}
         </Badge>
       );
     case 'completed':
       return (
         <Badge tone="mint" icon={<CheckCircle2 className="h-3 w-3" />}>
           {translateStatus('completed')}
+        </Badge>
+      );
+    case 'evaluated':
+      return (
+        <Badge tone="mint" icon={<ShieldCheck className="h-3 w-3" />}>
+          {translateStatus('evaluated')}
+        </Badge>
+      );
+    case 'archived':
+      return (
+        <Badge tone="neutral" icon={<Archive className="h-3 w-3" />}>
+          {translateStatus('archived')}
         </Badge>
       );
   }

@@ -28,8 +28,10 @@ import {
   deleteTask,
   listUserMemberships,
   loadOrganizationBundle,
+  loadOrgProgramMilestones,
   updateTaskDetails,
 } from './services/campusService';
+import type { TaskUpdatePayload } from './components/TaskDetailModal';
 import {
   extractMentionedNames,
   markAllNotificationsRead,
@@ -55,9 +57,8 @@ import {
   type Organization,
   type OrganizationBundle,
   type OrgNotification,
+  type ProgramMilestone,
   type TaskItem,
-  type TaskPriority,
-  type TaskStatus,
   type UserMembership,
 } from './types/campus';
 
@@ -200,6 +201,8 @@ function OrbyteWorkspace() {
   const bundleCacheRef = useRef<Map<string, OrganizationBundle>>(new Map());
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedDivisionId, setSelectedDivisionId] = useState<string | null>(null);
+  const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
+  const [programMilestones, setProgramMilestones] = useState<ProgramMilestone[]>([]);
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifications, setNotifications] = useState<OrgNotification[]>([]);
@@ -491,6 +494,31 @@ function OrbyteWorkspace() {
     };
   }, [authReady, user, activeMembership, reloadTick]);
 
+  const programIdsKey = useMemo(
+    () => (bundle?.programs ?? []).map((p) => p.id).sort().join(','),
+    [bundle?.programs],
+  );
+
+  useEffect(() => {
+    const orgId = bundle?.organization.id;
+    const programs = bundle?.programs ?? [];
+    if (!authReady || !user || !orgId || programs.length === 0) {
+      setProgramMilestones([]);
+      return;
+    }
+    let cancelled = false;
+    void loadOrgProgramMilestones(orgId, programs)
+      .then((items) => {
+        if (!cancelled) setProgramMilestones(items);
+      })
+      .catch(() => {
+        if (!cancelled) setProgramMilestones([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user?.uid, bundle?.organization.id, programIdsKey]);
+
   const organizations: Organization[] = useMemo(
     () =>
       memberships.map((m) => {
@@ -547,6 +575,12 @@ function OrbyteWorkspace() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  const handleOpenProgram = useCallback((programId: string) => {
+    setSelectedProgramId(programId);
+    setActiveRoute('programs');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
   const handleJoinedOrg = (membership: UserMembership) => {
     setMemberships((prev) => {
       const exists = prev.some((m) => m.orgId === membership.orgId);
@@ -557,10 +591,7 @@ function OrbyteWorkspace() {
     setActiveRoute('dashboard');
   };
 
-  const handleUpdateTask = async (
-    taskId: string,
-    updates: { status?: TaskStatus; priority?: TaskPriority; description?: string; dueDate?: string },
-  ) => {
+  const handleUpdateTask = async (taskId: string, updates: TaskUpdatePayload) => {
     if (!bundle) return;
     const targetTask = bundle.tasks.find((t) => t.id === taskId);
     const mentioned =
@@ -574,7 +605,32 @@ function OrbyteWorkspace() {
     setBundle((prev) => {
       if (!prev) return prev;
       const nextTasks = prev.tasks
-        .map((t) => (t.id === taskId ? { ...t, ...updates } : t))
+        .map((t) => {
+          if (t.id !== taskId) return t;
+          const nextPicUid = updates.picUid !== undefined ? updates.picUid : t.picUid;
+          return {
+            ...t,
+            status: updates.status ?? t.status,
+            priority: updates.priority ?? t.priority,
+            description: updates.description !== undefined ? updates.description : t.description,
+            startDate: updates.startDate !== undefined ? updates.startDate : t.startDate,
+            dueDate: updates.dueDate ?? t.dueDate,
+            milestoneId: updates.milestoneId !== undefined ? updates.milestoneId : t.milestoneId,
+            picUid: nextPicUid,
+            assigneeUid: nextPicUid,
+            picName: updates.picName !== undefined ? updates.picName : t.picName,
+            picInitials: updates.picInitials !== undefined ? updates.picInitials : t.picInitials,
+            isAssignedToCurrentUser: Boolean(user && nextPicUid === user.uid),
+            attachments: updates.attachments !== undefined ? updates.attachments : t.attachments,
+            submissionEvidence:
+              updates.submissionEvidence !== undefined ? updates.submissionEvidence : t.submissionEvidence,
+            submittedAt: updates.markSubmitted ? new Date().toISOString() : t.submittedAt,
+            reviewerUid: updates.reviewerUid !== undefined ? updates.reviewerUid : t.reviewerUid,
+            reviewerName: updates.reviewerName !== undefined ? updates.reviewerName : t.reviewerName,
+            reviewFeedback: updates.reviewFeedback !== undefined ? updates.reviewFeedback : t.reviewFeedback,
+            reviewedAt: updates.markReviewed ? new Date().toISOString() : t.reviewedAt,
+          };
+        })
         .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
       return syncBundleMetrics(prev, nextTasks, prev.events);
     });
@@ -752,6 +808,7 @@ function OrbyteWorkspace() {
           onNavigate={handleNavigate}
           onOpenEvent={handleOpenEvent}
           onOpenDivision={handleOpenDivision}
+          onOpenProgram={handleOpenProgram}
           onUpdateTask={handleUpdateTask}
           onDeleteTask={handleDeleteTask}
         />
@@ -762,6 +819,9 @@ function OrbyteWorkspace() {
           organization={bundle.organization}
           divisions={bundle.divisions}
           tasks={bundle.tasks}
+          orgMembers={bundle.members}
+          programs={bundle.programs}
+          documents={bundle.documents}
           selectedDivisionId={selectedDivisionId}
           onSelectDivision={setSelectedDivisionId}
           onDivisionsChange={(next) =>
@@ -774,6 +834,9 @@ function OrbyteWorkspace() {
                   }
                 : prev,
             )
+          }
+          onMembersChange={(next) =>
+            setBundle((prev) => (prev ? { ...prev, members: next } : prev))
           }
         />
       ) : null}
@@ -800,8 +863,17 @@ function OrbyteWorkspace() {
           events={bundle.events}
           tasks={bundle.tasks}
           organization={bundle.organization}
+          divisions={bundle.divisions}
+          members={bundle.members}
+          documents={bundle.documents}
+          initialProgramId={selectedProgramId}
+          onClearInitialProgram={() => setSelectedProgramId(null)}
           onOpenEvent={handleOpenEvent}
           onProgramsChange={(next) => setBundle((prev) => (prev ? { ...prev, programs: next } : prev))}
+          onTasksChange={(next) =>
+            setBundle((prev) => (prev ? syncBundleMetrics(prev, next, prev.events) : prev))
+          }
+          onOpenDocuments={() => handleNavigate('documents')}
         />
       ) : null}
 
@@ -822,9 +894,13 @@ function OrbyteWorkspace() {
         <CalendarView
           events={bundle.events}
           tasks={bundle.tasks}
+          programs={bundle.programs}
+          programMilestones={programMilestones}
+          members={bundle.members}
           organization={bundle.organization}
           currentUid={user.uid}
           onOpenEvent={handleOpenEvent}
+          onOpenProgram={handleOpenProgram}
           onUpdateTask={handleUpdateTask}
           onDeleteTask={handleDeleteTask}
         />
@@ -834,6 +910,7 @@ function OrbyteWorkspace() {
         <DocumentsView
           documents={bundle.documents}
           organization={bundle.organization}
+          divisions={bundle.divisions}
           programs={bundle.programs}
           events={bundle.events}
           onDocumentsChange={(next) => setBundle((prev) => (prev ? { ...prev, documents: next } : prev))}
@@ -878,9 +955,27 @@ function OrbyteWorkspace() {
           members={bundle.members}
           divisions={bundle.divisions}
           organization={bundle.organization}
+          programs={bundle.programs}
+          events={bundle.events}
+          tasks={bundle.tasks}
+          roleHistory={bundle.roleHistory ?? []}
           onMembersChange={(next) => setBundle((prev) => (prev ? { ...prev, members: next } : prev))}
+          onDivisionsChange={(next) =>
+            setBundle((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    divisions: next,
+                    organization: { ...prev.organization, divisionCount: next.length },
+                  }
+                : prev,
+            )
+          }
           onOrganizationChange={(next) =>
             setBundle((prev) => (prev ? { ...prev, organization: next } : prev))
+          }
+          onRoleHistoryChange={(next) =>
+            setBundle((prev) => (prev ? { ...prev, roleHistory: next } : prev))
           }
         />
       ) : null}
@@ -889,13 +984,54 @@ function OrbyteWorkspace() {
         <SettingsView
           key={bundle.organization.id}
           organization={bundle.organization}
+          members={bundle.members}
           onOrganizationChange={(next) => {
             setBundle((prev) => (prev ? { ...prev, organization: next } : prev));
             setMemberships((prev) =>
               prev.map((m) =>
-                m.orgId === next.id ? { ...m, orgName: next.name, period: next.period } : m,
+                m.orgId === next.id
+                  ? {
+                      ...m,
+                      orgName: next.name,
+                      shortName: next.shortName,
+                      period: next.period,
+                      accentTone: next.accentTone,
+                      role: next.currentUserRole,
+                    }
+                  : m,
               ),
             );
+          }}
+          onOwnershipTransferred={(nextOwnerUid) => {
+            setBundle((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                organization: {
+                  ...prev.organization,
+                  ownerUid: nextOwnerUid,
+                  currentUserRole: 'Vice Chair',
+                },
+                members: prev.members.map((m) => {
+                  if (m.id === nextOwnerUid) return { ...m, organizationRole: 'Organization Owner' };
+                  if (m.id === user.uid) return { ...m, organizationRole: 'Vice Chair' };
+                  return m;
+                }),
+              };
+            });
+            setMemberships((prev) =>
+              prev.map((m) =>
+                m.orgId === bundle.organization.id ? { ...m, role: 'Vice Chair' } : m,
+              ),
+            );
+            setActiveRoute('dashboard');
+          }}
+          onOrganizationDeleted={(deletedOrgId) => {
+            const remaining = memberships.filter((m) => m.orgId !== deletedOrgId);
+            setMemberships(remaining);
+            setActiveOrgId(remaining[0]?.orgId ?? null);
+            setBundle(null);
+            setActiveRoute('dashboard');
           }}
         />
       ) : null}
